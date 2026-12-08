@@ -5,6 +5,9 @@ const chatbotRoutes = require('./routes/geminiRoutes');
 const healthRiskRoutes = require('./routes/healthRiskRoutes');
 const wellnessRoutes = require('./routes/wellnessRoutes');
 const healthInsightsRoutes = require('./routes/healthInsightsRoutes');
+const medicalRecordRoutes = require('./routes/medicalRecordRoutes');
+const assistantRoutes = require('./routes/assistantRoutes');
+const xrayRoutes = require('./routes/xrayRoutes');
 const { errorHandler, notFound } = require('./middleware/errorMiddleware');
 
 const app = express();
@@ -32,7 +35,7 @@ app.use(cors({
 }));
 
 app.get('/', (req, res) => {
-  res.send('AyuCare Backend API is running!');
+  res.send('AyuNexus AI Backend API is running!');
 });
 
 app.use('/api/auth', authRoutes);
@@ -40,6 +43,9 @@ app.use('/api/chatbot', chatbotRoutes);
 app.use('/api/health-risk-assessment', healthRiskRoutes);
 app.use('/api/wellness', wellnessRoutes);
 app.use('/api/health-insights', healthInsightsRoutes);
+app.use('/api/medical-records', medicalRecordRoutes);
+app.use('/api/assistant', assistantRoutes);
+app.use('/api/xray-research', xrayRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

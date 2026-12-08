@@ -21,6 +21,12 @@
   },
   "navbar": {
     "home": "Home",
+    "dashboard": "Dashboard",
+    "medicalRecords": "Medical Records",
+    "healthTimeline": "Health Timeline",
+    "aiAssistant": "AI Assistant",
+    "xrayResearch": "X-ray Research",
+    "ayurvedicWellness": "Ayurvedic Wellness",
     "aiHealthCompass": "AI Health Compass",
     "aiHealthRiskAssessment": "AI Health Risk Assessment",
     "healthInsights": "Health Insights",
@@ -33,7 +39,6 @@
     "login": "Login",
     "logout": "Logout",
     "myProfile": "My Profile",
-    "dashboard": "Dashboard",
     "settings": "Settings",
     "account": "Account"
   },
@@ -141,8 +146,8 @@
     }
   },
   "login": {
-    "title": "AyuCare",
-    "subtitle": "Your Personal Health Companion",
+    "title": "AyuNexus AI",
+    "subtitle": "Multimodal Health Intelligence & Personalized Ayurvedic Wellness",
     "login": "Login",
     "register": "Register",
     "welcomeBack": "Welcome Back",

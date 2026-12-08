@@ -3,6 +3,8 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { useTheme } from '../../context/ThemeContext';
+import { Sun, Moon } from 'lucide-react';
 
 export const Header = ({ logoSrc, navItems, logoHeight = 'h-10' }) => { 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -12,6 +14,7 @@ export const Header = ({ logoSrc, navItems, logoHeight = 'h-10' }) => {
   const location = useLocation();
   const { user, isAuthenticated, logout } = useAuth();
   const { language, changeLanguage, t, availableLanguages } = useLanguage();
+  const { isDark, toggleTheme } = useTheme();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -41,21 +44,21 @@ export const Header = ({ logoSrc, navItems, logoHeight = 'h-10' }) => {
               <div className="relative flex items-center justify-center">
                 <img 
                   src={logoSrc} 
-                  alt="AyuCare Logo" 
+                  alt="AyuNexus AI Logo" 
                   className={`${logoHeight} w-auto object-contain transition-transform duration-300 group-hover:scale-105`} 
                 />
               </div>
               <div className="hidden sm:block">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xl font-extrabold bg-gradient-to-r from-teal-700 via-teal-600 to-emerald-600 bg-clip-text text-transparent font-sans tracking-tight">
-                    AyuCare
+                  <span className="text-xl font-extrabold bg-gradient-to-r from-teal-700 via-teal-600 to-blue-600 bg-clip-text text-transparent font-sans tracking-tight">
+                    AyuNexus AI
                   </span>
                   <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-teal-50 text-teal-700 rounded-full border border-teal-200/60">
-                    AI + Ayurveda
+                    Health Intelligence
                   </span>
                 </div>
                 <p className="text-[11px] font-medium text-slate-500 tracking-wide">
-                  Holistic Healthcare Companion
+                  Multimodal Health & Ayurvedic Wellness
                 </p>
               </div>
             </Link>
@@ -87,6 +90,18 @@ export const Header = ({ logoSrc, navItems, logoHeight = 'h-10' }) => {
 
           {/* Right Side Actions */}
           <div className="hidden lg:flex items-center space-x-3">
+            {/* Theme Toggle */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDark ? 'Light mode' : 'Dark mode'}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-300 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+            >
+              {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-slate-600" />}
+              <span>{isDark ? 'Light' : 'Dark'}</span>
+            </button>
+
             {/* Language Selector */}
             <div className="relative">
               <button
@@ -215,19 +230,29 @@ export const Header = ({ logoSrc, navItems, logoHeight = 'h-10' }) => {
           </div>
 
           {/* Mobile Menu Toggle Button */}
-          <button 
-            aria-label="Toggle navigation menu"
-            className="lg:hidden p-2 rounded-xl hover:bg-slate-100 text-slate-700 transition-colors"
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          >
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              {isMobileMenuOpen ? (
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-              ) : (
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
-              )}
-            </svg>
-          </button>
+          <div className="lg:hidden flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+            </button>
+            <button 
+              aria-label="Toggle navigation menu"
+              className="p-2 rounded-xl hover:bg-slate-100 text-slate-700 transition-colors"
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            >
+              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                {isMobileMenuOpen ? (
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                ) : (
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
+                )}
+              </svg>
+            </button>
+          </div>
         </div>
 
         {/* Mobile Navigation Drawer */}

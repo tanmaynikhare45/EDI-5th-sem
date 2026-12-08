@@ -4,7 +4,7 @@ const connectDB = require('./src/config/db');
 const User = require('./src/models/User');
 const localUserStore = require('./src/utils/localUserStore');
 
-const PORT = Number(process.env.PORT) || 5000;
+const PORT = Number(process.env.PORT) || 5001;
 const HOST = process.env.HOST || '0.0.0.0';
 
 const seedMongoDemoUser = async () => {

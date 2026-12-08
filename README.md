@@ -1,193 +1,72 @@
-# 🌿 AyuCare – Smart Ayurvedic Health Assistant
+# AyuNexus AI — Multimodal Health Intelligence & Personalized Ayurvedic Wellness Platform
 
-AyuCare is an intelligent platform that combines traditional Ayurvedic knowledge with modern technology to provide personalized health insights and natural remedies. It aims to promote holistic wellness through safe, natural, and accessible healthcare solutions.
-
----
-
-## 🎯 Objective
-
-AyuCare is designed to:
-
-* Promote natural and Ayurvedic healthcare practices
-* Provide personalized remedies based on user symptoms
-* Bridge the gap between traditional knowledge and modern technology
-* Demonstrate real-world problem solving using full-stack development
+AyuNexus AI upgrades the existing AyuCare full-stack application with **Medical Document Intelligence (PDF & OpenCV+OCR extraction)**, **Chronological Health Timeline & Unit-Safe Report Comparison**, a **Report-Grounded Clinical AI Assistant**, an **Experimental Chest X-ray Research Prototype**, and a dedicated **Ayurvedic Wellness Hub**—while preserving all existing AyuCare features, authentication, and ML pipelines.
 
 ---
 
-## 🧠 Key Features
+## Key Capabilities
 
-* 🌿 Symptom-based Ayurvedic remedy suggestions
-* 📊 Health tracking dashboard
-* 🤖 Intelligent recommendation system (rule-based / ML-based)
-* 🔐 Secure user authentication system
-* 📱 Fully responsive and user-friendly interface
+### 1. Medical Document Intelligence (`/medical-records`)
+- Upload **PDF, JPG, or PNG** lab reports (validated for MIME type, extension, and 10 MB max size).
+- **Digital PDFs**: Extracted via `pdf-parse`; scanned PDFs automatically fall back to page rendering + OCR.
+- **Scanned Images**: Preprocessed with Python **OpenCV** (`backend/scripts/preprocess_ocr.py` — grayscale conversion, upscaling, denoising, CLAHE contrast enhancement, sharpening) followed by offline **Tesseract OCR** (`tesseract.js` + `@tesseract.js-data/eng`).
+- **Structured Extraction & Verification**: Extracts clearly labelled measurements (Hemoglobin, Fasting/PP/Random Glucose, HbA1c, Lipid Panel, CBC, TSH, Creatinine, Urea, LFTs, Vitamin D/B12, Uric Acid), units, reference ranges, and report date. Uncertain fields are flagged `Needs Verification`; users review and edit all values before saving to MongoDB (with local JSON fallback when MongoDB is offline), strictly scoped to the authenticated user.
 
----
+### 2. Health Timeline & Report Comparison (`/health-timeline`)
+- Chronological timeline of saved reports.
+- **Biomarker Trend Charts** (`Chart.js`) plotting compatible units only.
+- **Two-Report Comparison**: Side-by-side previous vs. latest value, absolute change, percent change, and transparent non-diagnostic rule flags (>=15% shift or outside extracted reference range). Measurements with incompatible or missing units are explicitly excluded and reported.
 
-## 🛠️ Tech Stack
+### 3. Report-Grounded AI Health Assistant (`/ai-assistant`)
+- Queries strictly against the authenticated user's saved medical records (`/api/assistant/records-chat`).
+- Cites supporting report titles and dates, abstains when records do not contain the requested measurement, and keeps modern lab interpretation strictly separate from Ayurvedic recommendations.
+- Existing general Ayurvedic wellness chatbot (`AyuBot`) remains available separately.
 
-**Frontend:** React, Tailwind CSS
-**Backend:** Node.js / Express OR Flask
-**Database:** MongoDB
-**Tools & Technologies:** Git, Docker (optional), REST APIs
+### 4. Chest X-ray Research Prototype (`/xray-research`)
+- Clearly labelled **Experimental Research Prototype — Not Diagnostic**.
+- Validates PNG/JPG radiographs and runs OpenCV grayscale inspection, CLAHE contrast enhancement, Sobel structural edge mapping, and image quality telemetry.
+- Reports model & Grad-CAM readiness honestly (`modelAvailable: false` when no validated chest X-ray model is loaded; never simulates diagnoses or heatmaps).
 
----
-
-## 💡 How It Works
-
-User Input → Symptom Analysis → Ayurvedic Knowledge Base → Personalized Recommendations
-
----
-
-## 🏗️ Architecture
-
-Frontend (React) communicates with Backend APIs (Node.js/Flask), which process user data and fetch relevant remedies from the database.
+### 5. Dedicated Ayurvedic Wellness Hub (`/ayurvedic-wellness`)
+- Preserves all existing AyuCare features: Dosha Quiz (`/dosha-quiz`), Ayurvedic Insights (`/ayurvedic-insights`), Symptom ML Health Insights (`/health-insights`), Food & Nutrition Analyzer (`/wellness/food-analyzer`), Personalized Wellness Plan (`/wellness/plan`), Fitness & Wellness (`/fitness-wellness`), Knowledge Hub (`/knowledge-hub`), AI Health Compass (`/ai-health-compass`), and Health-Risk Assessment (`/health-risk-assessment`).
 
 ---
 
-## 🖼️ Screenshots
+## Tech Stack
 
-*Add screenshots or GIFs of your UI here to showcase the application.*
+- **Frontend**: React 19, Vite, Tailwind CSS, React Router, Chart.js (`react-chartjs-2`), Lucide Icons, Axios
+- **Backend**: Node.js, Express 5, Multer, `pdf-parse`, `tesseract.js`, MongoDB / Mongoose (with automatic local JSON store fallback)
+- **AI / ML & CV**: Python 3 (`scikit-learn`, `joblib`, `opencv-python`, `numpy`, `pandas`), Google `@google/genai` (optional via `GEMINI_API_KEY`)
 
 ---
 
-## ⚙️ Installation & Setup
+## Setup & Running Locally
 
-### Prerequisites
-
-- [Node.js](https://nodejs.org/) v18 or later
-- npm (comes with Node.js)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (optional, for local MongoDB)
-- [Google Gemini API key](https://aistudio.google.com/apikey) (optional, for AI chatbot)
-
-### 1. Clone the repository
-
-```bash
-git clone <your-repo-link>
-cd Ayu-Care-main
-```
-
-### 2. Install all dependencies
-
-From the project root:
-
+### 1. Install Dependencies
 ```bash
 npm run install:all
 ```
 
-Or install separately:
-
+### 2. Environment Configuration
+Copy `.env.example` if customizing ports, MongoDB, or Gemini API keys:
 ```bash
-cd frontend && npm install
-cd ../backend && npm install
-```
-
-### 3. Configure environment variables
-
-```bash
-# Backend
 cp backend/.env.example backend/.env
-
-# Frontend
 cp frontend/.env.example frontend/.env
 ```
+- Backend runs on `http://127.0.0.1:5001` by default (matching `frontend/vite.config.js` `/api` proxy).
+- If `MONGO_URI` is not set or MongoDB is unreachable, the backend automatically uses local file stores in `backend/data/`.
+- A demo user is automatically seeded (`kush@gmail.com` / `12345678`).
 
-Edit `backend/.env` and set:
-
-- `MONGO_URI` — MongoDB connection string
-- `JWT_SECRET` — any long random string for development
-- `GEMINI_API_KEY` — your Google Gemini API key (for AI chatbot)
-
-### 4. Start MongoDB (for backend auth + AI chatbot)
-
-**Option A — Docker (recommended):**
-
+### 3. Start Backend & Frontend
 ```bash
-npm run db:up
-```
+# Terminal 1 (Backend on port 5001)
+npm run dev:backend
 
-**Option B — MongoDB Atlas:**
-
-Create a free cluster at [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) and paste the connection string into `MONGO_URI` in `backend/.env`.
-
-### 5. Run the project
-
-**Full stack (frontend + mock API + backend):**
-
-```bash
-npm run dev
-```
-
-**Frontend + mock data only (no backend; demo login still works via JSON Server):**
-
-```bash
+# Terminal 2 (Frontend on port 5173)
 npm run dev:frontend
 ```
 
-Open **http://127.0.0.1:5173** in your browser (not `0.0.0.0`).
-
-| Service | URL | Purpose |
-|---------|-----|---------|
-| React frontend | http://127.0.0.1:5173 | Main UI (proxies API + mock data) |
-| JSON Server | http://127.0.0.1:3001 | Mock page data |
-| Express backend | http://127.0.0.1:5000 | Auth API & AI chatbot |
-
-MongoDB is optional. If it is not running, the backend still starts and stores accounts in `backend/data/users.json`.
-
-### Demo login
-
-Use the seeded account (works with or without MongoDB):
-
-- **Email:** `kush@gmail.com`
-- **Username:** `kush_dutta`
-- **Password:** `12345678`
-
-Or create a new account on the Register tab with any email (including Gmail).
-
-### Troubleshooting
-
-- **Port already in use / project will not start:** Stop other apps using ports 5173, 3001, or 5000, then run `npm run dev` from the project root (not from `frontend` and `backend` at the same time).
-- **Login fails:** Use the demo account above, or register first. Login talks to the Express backend through the Vite proxy, so start the app with `npm run dev`.
-- **Cannot open localhost:** Use `http://127.0.0.1:5173`. If Vite prints a different port, use that URL instead.
-- **AI chatbot not working:** Add a valid `GEMINI_API_KEY` in `backend/.env`. Login is not required for chat.
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome!
-
-Steps to contribute:
-
-1. Fork the repository
-2. Create a new branch (`feature/your-feature`)
-3. Commit your changes
-4. Push to your branch
-5. Open a Pull Request
-
----
-
-## 🚀 Future Scope
-
-* 🌍 Multi-language support
-* 📱 Mobile application integration
-* ⌚ Integration with wearable health devices
-* 📊 Advanced analytics for health insights
-
----
-
-## 🌟 Why This Project?
-
-AyuCare demonstrates:
-
-* Real-world healthcare application
-* Integration of traditional Ayurvedic knowledge with modern technology
-* Scalable full-stack architecture
-* Team collaboration and clean project structure
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License.
+### 4. Production Build Check
+```bash
+npm run build
+```

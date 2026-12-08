@@ -4,6 +4,7 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const { resolvePythonBin } = require('../utils/pythonRunner');
 
 const PROJECT_ROOT = path.resolve(__dirname, '../../../');
 const PYTHON_SCRIPT_PATH = path.join(PROJECT_ROOT, 'ml', 'predict.py');
@@ -22,7 +23,8 @@ const runMLInference = (input) => {
       return reject(new Error('ML inference engine not found. Ensure ml/predict.py exists.'));
     }
 
-    const pyProcess = spawn('python', [PYTHON_SCRIPT_PATH], {
+    const pythonBin = resolvePythonBin();
+    const pyProcess = spawn(pythonBin, [PYTHON_SCRIPT_PATH], {
       cwd: PROJECT_ROOT,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
