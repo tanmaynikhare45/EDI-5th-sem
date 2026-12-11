@@ -4,7 +4,7 @@
 const asyncHandler = require('express-async-handler');
 const { performHealthRiskAssessment } = require('../services/healthRiskAssessmentService');
 const User = require('../models/User');
-const { isMongoConnected } = require('../config/db');
+const { usesMongoStorage } = require('../config/db');
 const localUserStore = require('../utils/localUserStore');
 
 // In-memory cache of latest assessment for quick fallback/guest retrieval
@@ -84,16 +84,12 @@ const submitAssessment = asyncHandler(async (req, res) => {
 
   // Persist assessment to user record if authenticated
   if (req.user && req.user._id) {
-    try {
-      if (isMongoConnected()) {
-        await User.findByIdAndUpdate(req.user._id, {
-          latestHealthRiskAssessment: assessmentResult,
-        });
-      } else {
-        localUserStore.saveUserAssessment(req.user._id, assessmentResult);
-      }
-    } catch (saveErr) {
-      console.warn('[HealthRiskAssessment] Failed to persist assessment to user profile:', saveErr.message);
+    if (usesMongoStorage()) {
+      await User.findByIdAndUpdate(req.user._id, {
+        latestHealthRiskAssessment: assessmentResult,
+      });
+    } else {
+      localUserStore.saveUserAssessment(req.user._id, assessmentResult);
     }
   }
 
@@ -112,7 +108,7 @@ const getLatestAssessment = asyncHandler(async (req, res) => {
   let latest = null;
 
   if (req.user && req.user._id) {
-    if (isMongoConnected()) {
+    if (usesMongoStorage()) {
       const user = await User.findById(req.user._id).select('latestHealthRiskAssessment');
       latest = user?.latestHealthRiskAssessment || null;
     } else {
@@ -120,7 +116,7 @@ const getLatestAssessment = asyncHandler(async (req, res) => {
     }
   }
 
-  if (!latest) {
+  if (!latest && !req.user) {
     latest = latestGlobalAssessment;
   }
 

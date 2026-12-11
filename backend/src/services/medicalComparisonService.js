@@ -93,18 +93,21 @@ function convertToCompatibleUnit(canonicalKey, value, unitA, unitB) {
   if (rule && rule.factors[normA] && rule.factors[normB]) {
     const baseA = value.a * rule.factors[normA];
     const baseB = value.b * rule.factors[normB];
+    const normValueA = Number(baseA.toFixed(2));
+    const normValueB = Number(baseB.toFixed(2));
     return {
       compatible: true,
       targetUnit: rule.baseUnit,
-      valueA: Number(baseA.toFixed(2)),
-      valueB: Number(baseB.toFixed(2)),
+      valueA: normValueA,
+      valueB: normValueB,
       converted: true,
+      normalizationNote: `Normalized "${value.a} ${unitA}" and "${value.b} ${unitB}" to ${rule.baseUnit}`,
     };
   }
 
   return {
     compatible: false,
-    reason: `Incompatible units ("${unitA}" vs "${unitB}")`,
+    reason: `Incompatible units ("${unitA}" vs "${unitB}") — cannot be safely normalized onto a single clinical scale.`,
   };
 }
 
@@ -155,13 +158,50 @@ function compareTwoReports(baseRecord, targetRecord) {
     earlierMap.set(m.canonicalKey || m.label.toLowerCase(), m);
   }
 
+  const laterMap = new Map();
+  for (const m of later.measurements || []) {
+    laterMap.set(m.canonicalKey || m.label.toLowerCase(), m);
+  }
+
   const comparisons = [];
   const incompatible = [];
+  const missingFromEarlier = [];
+  const missingFromLater = [];
+
+  for (const prevM of earlier.measurements || []) {
+    const key = prevM.canonicalKey || prevM.label.toLowerCase();
+    if (!laterMap.has(key)) {
+      missingFromLater.push({
+        canonicalKey: key,
+        label: prevM.label,
+        value: prevM.value,
+        unit: prevM.unit,
+        presentIn: earlier.title,
+        presentDate: earlier.reportDate,
+        missingFrom: later.title,
+        missingDate: later.reportDate,
+        reason: `Recorded in "${earlier.title}" (${earlier.reportDate}) as ${prevM.value} ${prevM.unit || ''}, but absent from "${later.title}" (${later.reportDate}).`,
+      });
+    }
+  }
 
   for (const latestM of later.measurements || []) {
     const key = latestM.canonicalKey || latestM.label.toLowerCase();
     const prevM = earlierMap.get(key);
-    if (!prevM) continue;
+    if (!prevM) {
+      missingFromEarlier.push({
+        canonicalKey: key,
+        label: latestM.label,
+        value: latestM.value,
+        unit: latestM.unit,
+        presentIn: later.title,
+        presentDate: later.reportDate,
+        missingFrom: earlier.title,
+        missingDate: earlier.reportDate,
+        reason: `Recorded in "${later.title}" (${later.reportDate}) as ${latestM.value} ${latestM.unit || ''}, but absent from "${earlier.title}" (${earlier.reportDate}).`,
+      });
+      continue;
+    }
 
     const compat = convertToCompatibleUnit(
       key,
@@ -198,6 +238,7 @@ function compareTwoReports(baseRecord, targetRecord) {
       label: latestM.label,
       unit: compat.targetUnit,
       unitConverted: compat.converted,
+      normalizationNote: compat.normalizationNote || '',
       previousValue: compat.valueA,
       previousRaw: `${prevM.value} ${prevM.unit}`.trim(),
       latestValue: compat.valueB,
@@ -217,17 +258,22 @@ function compareTwoReports(baseRecord, targetRecord) {
       title: earlier.title,
       reportDate: earlier.reportDate,
       labName: earlier.labName,
+      sourceFile: earlier.sourceFile || {},
     },
     laterReport: {
       _id: later._id,
       title: later.title,
       reportDate: later.reportDate,
       labName: later.labName,
+      sourceFile: later.sourceFile || {},
     },
     comparableCount: comparisons.length,
     incompatibleCount: incompatible.length,
+    missingCount: missingFromEarlier.length + missingFromLater.length,
     comparisons,
     incompatible,
+    missingFromEarlier,
+    missingFromLater,
     disclaimer:
       'Comparison rules flag numerical shifts >=15% or values outside extracted reference ranges for physician review. These flags are not a medical diagnosis.',
   };

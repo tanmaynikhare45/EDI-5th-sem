@@ -6,6 +6,21 @@ const { runMLInference, getVocabulary, getModelMetadata } = require('../services
 const { generateGeminiHealthInsights } = require('../services/geminiHealthInsightsService');
 const { getConditionDosAndDonts } = require('../services/conditionDosAndDonts');
 const { getProductRecommendations } = require('../services/skinProductRecommendations');
+const HealthInsight = require('../models/HealthInsight');
+const { usesMongoStorage } = require('../config/db');
+
+const persistInsightForUser = async (req, input, prediction) => {
+  if (!usesMongoStorage() || !req.user?._id) return;
+  await HealthInsight.create({
+    userId: req.user._id,
+    symptoms: input.symptoms,
+    ageGroup: input.age_group,
+    conditionType: input.condition_type,
+    severity: input.severity,
+    source: prediction.source || (input.force_ai ? 'gemini_ai' : 'ml_pipeline'),
+    prediction,
+  });
+};
 
 /**
  * @desc    Predict health condition, probabilities, and integrative insights via ML model or Gemini AI
@@ -27,6 +42,7 @@ const predictHealth = asyncHandler(async (req, res) => {
     age_group: age_group || 'general adult',
     condition_type: condition_type || 'acute/recurrent',
     severity: severity || 'mild',
+    force_ai: force_ai === true,
   };
 
   const userContext = req.user ? { id: req.user._id || req.user.id, username: req.user.username } : null;
@@ -37,13 +53,15 @@ const predictHealth = asyncHandler(async (req, res) => {
     try {
       const aiResult = await generateGeminiHealthInsights(payload);
       const productRecs = getProductRecommendations(aiResult.predicted_condition, aiResult.category);
-      return res.status(200).json({
+      const result = {
         success: true,
         timestamp: new Date().toISOString(),
         user: userContext,
         ...aiResult,
         product_recommendations: productRecs,
-      });
+      };
+      await persistInsightForUser(req, payload, result);
+      return res.status(200).json(result);
     } catch (aiErr) {
       console.error(`[HealthInsights] Direct Gemini generation failed: ${aiErr.message}`);
       res.status(500);
@@ -82,13 +100,15 @@ const predictHealth = asyncHandler(async (req, res) => {
     try {
       const aiResult = await generateGeminiHealthInsights(payload);
       const productRecs = getProductRecommendations(aiResult.predicted_condition, aiResult.category);
-      return res.status(200).json({
+      const result = {
         success: true,
         timestamp: new Date().toISOString(),
         user: userContext,
         ...aiResult,
         product_recommendations: productRecs,
-      });
+      };
+      await persistInsightForUser(req, payload, result);
+      return res.status(200).json(result);
     } catch (aiErr) {
       console.error(`[HealthInsights] Both ML and Gemini fallback failed: ${aiErr.message}`);
       // If even Gemini failed and we have an ML result, return the ML result with disclaimer
@@ -99,7 +119,7 @@ const predictHealth = asyncHandler(async (req, res) => {
           ...mlResult.safety_and_triage
         });
         const productRecs = getProductRecommendations(mlResult.predicted_condition, mlResult.category);
-        return res.status(200).json({
+        const result = {
           success: true,
           timestamp: new Date().toISOString(),
           user: userContext,
@@ -108,7 +128,9 @@ const predictHealth = asyncHandler(async (req, res) => {
           what_to_do: mlResult.what_to_do || fallbackDos.what_to_do,
           what_not_to_do: mlResult.what_not_to_do || fallbackDos.what_not_to_do,
           product_recommendations: productRecs,
-        });
+        };
+        await persistInsightForUser(req, payload, result);
+        return res.status(200).json(result);
       }
       res.status(500);
       throw new Error(`Clinical prediction failed: ${aiErr.message}`);
@@ -123,7 +145,7 @@ const predictHealth = asyncHandler(async (req, res) => {
   });
   const productRecs = getProductRecommendations(mlResult.predicted_condition, mlResult.category);
 
-  return res.status(200).json({
+  const result = {
     success: true,
     timestamp: new Date().toISOString(),
     user: userContext,
@@ -132,7 +154,9 @@ const predictHealth = asyncHandler(async (req, res) => {
     what_to_do: (mlResult.what_to_do && mlResult.what_to_do.length >= 4) ? mlResult.what_to_do : dosAndDonts.what_to_do,
     what_not_to_do: (mlResult.what_not_to_do && mlResult.what_not_to_do.length >= 4) ? mlResult.what_not_to_do : dosAndDonts.what_not_to_do,
     product_recommendations: productRecs,
-  });
+  };
+  await persistInsightForUser(req, payload, result);
+  return res.status(200).json(result);
 });
 
 /**

@@ -1,7 +1,7 @@
 const User = require('../models/User');
 const generateToken = require('../utils/generateToken');
 const asyncHandler = require('express-async-handler');
-const { isMongoConnected } = require('../config/db');
+const { usesMongoStorage } = require('../config/db');
 const localUserStore = require('../utils/localUserStore');
 
 const formatAuthResponse = (user) => ({
@@ -30,7 +30,7 @@ const registerUser = asyncHandler(async (req, res) => {
     throw new Error('Please provide username, email, and password');
   }
 
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     const userExists = await User.findOne({
       $or: [{ email: email.toLowerCase() }, { username }],
     });
@@ -73,7 +73,7 @@ const loginUser = asyncHandler(async (req, res) => {
     throw new Error('Please provide email/username and password');
   }
 
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     const user = await User.findOne({
       $or: [
         { email: identifier.toLowerCase() },
@@ -106,7 +106,7 @@ const getUserProfile = asyncHandler(async (req, res) => {
     throw new Error('User not found');
   }
 
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     const user = await User.findById(req.user._id).select('-password');
     if (user) {
       return res.json(formatAuthResponse(user));
@@ -143,7 +143,7 @@ const updateUserProfile = asyncHandler(async (req, res) => {
     }
   });
 
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     const updatedUser = await User.findByIdAndUpdate(
       req.user._id,
       { $set: updates },

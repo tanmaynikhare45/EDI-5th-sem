@@ -2,9 +2,10 @@
 const asyncHandler = require('express-async-handler');
 const { GoogleGenAI } = require('@google/genai');
 const MedicalRecord = require('../models/MedicalRecord');
-const { isMongoConnected } = require('../config/db');
+const { usesMongoStorage } = require('../config/db');
 const localMedicalRecordStore = require('../utils/localMedicalRecordStore');
 const { BIOMARKER_CATALOG } = require('../services/medicalExtractionService');
+const { compareTwoReports } = require('../services/medicalComparisonService');
 
 const CANDIDATE_MODELS = [
   process.env.GEMINI_MODEL,
@@ -34,19 +35,27 @@ function findMentionedBiomarkers(question) {
   return matched;
 }
 
+function isComparisonIntent(question, baseId, targetId) {
+  if (baseId && targetId && baseId !== targetId) return true;
+  return /\b(compar|chang|differ|trend|shift|improv|worsen|increas|decreas|previous|between|missing|incompatib|normaliz|delta|progress|longitudinal)\b/i.test(
+    String(question || '')
+  );
+}
+
 function retrieveRelevantRecords(question, records) {
   const lower = String(question || '').toLowerCase();
   const mentionedBios = findMentionedBiomarkers(lower);
   const isSummaryQuery =
-    /\b(summar|all|latest|recent|overview|report|records|history|values|results|flagged|abnormal|compare|trend|change)\b/i.test(
+    /\b(summar|all|latest|recent|overview|report|records|history|values|results|flagged|abnormal|compare|trend|change|missing|incompatible)\b/i.test(
       lower
     );
 
-  // Extract keywords (>3 chars) excluding common stopwords
   const stopwords = new Set([
     'what', 'when', 'where', 'which', 'have', 'does', 'with', 'from', 'about',
     'your', 'mine', 'my', 'latest', 'report', 'reports', 'record', 'records',
     'value', 'values', 'level', 'levels', 'normal', 'high', 'low', 'tell', 'show',
+    'compare', 'comparison', 'change', 'changed', 'changes', 'between', 'both',
+    'previous', 'missing', 'incompatible', 'units', 'unit', 'explain', 'were',
   ]);
   const queryTokens = lower
     .replace(/[^a-z0-9\s]/g, ' ')
@@ -88,6 +97,7 @@ function retrieveRelevantRecords(question, records) {
           title: rec.title,
           reportDate: rec.reportDate,
           sourceFile: rec.sourceFile?.originalName || '',
+          hasSourceFile: Boolean(rec.sourceFile?.storedFilename),
           verified: !rec.needsVerification,
         });
         matchedEntries.push({
@@ -104,6 +114,116 @@ function retrieveRelevantRecords(question, records) {
     queryTokens,
     matchedCitations,
     matchedEntries,
+  };
+}
+
+function buildComparisonContext(records, baseId, targetId) {
+  if (records.length < 2) return null;
+
+  let recA = null;
+  let recB = null;
+
+  if (baseId && targetId && baseId !== targetId) {
+    recA = records.find((r) => String(r._id) === String(baseId));
+    recB = records.find((r) => String(r._id) === String(targetId));
+  }
+
+  if (!recA || !recB) {
+    // Default to chronological second-to-latest vs latest (or earliest vs latest)
+    const chronological = [...records].sort(
+      (a, b) => new Date(a.reportDate || a.createdAt) - new Date(b.reportDate || b.createdAt)
+    );
+    recA = chronological[0];
+    recB = chronological[chronological.length - 1];
+  }
+
+  if (!recA || !recB || String(recA._id) === String(recB._id)) return null;
+  return compareTwoReports(recA, recB);
+}
+
+function buildComparisonCitations(comparison) {
+  if (!comparison) return [];
+  return [comparison.earlierReport, comparison.laterReport].map((rep) => ({
+    recordId: rep._id,
+    title: rep.title,
+    reportDate: rep.reportDate,
+    sourceFile: rep.sourceFile?.originalName || '',
+    hasSourceFile: Boolean(rep.sourceFile?.storedFilename),
+    verified: true,
+  }));
+}
+
+function buildDeterministicComparisonReply(question, comparison, retrieval) {
+  const lower = String(question || '').toLowerCase();
+  const mentionedBios = retrieval.mentionedBios;
+
+  // Filter comparison rows if user asked about a specific biomarker
+  let rows = comparison.comparisons || [];
+  let incompRows = comparison.incompatible || [];
+  let missingRows = [
+    ...(comparison.missingFromEarlier || []),
+    ...(comparison.missingFromLater || []),
+  ];
+
+  if (mentionedBios.length > 0) {
+    const keys = new Set(mentionedBios.map((b) => b.canonicalKey));
+    rows = rows.filter((r) => keys.has(r.canonicalKey));
+    incompRows = incompRows.filter((r) => keys.has(r.canonicalKey));
+    missingRows = missingRows.filter((r) => keys.has(r.canonicalKey));
+
+    if (rows.length === 0 && incompRows.length === 0 && missingRows.length === 0) {
+      const requestedNames = mentionedBios.map((b) => b.label).join(', ');
+      return {
+        abstained: true,
+        reply: `Neither "${comparison.earlierReport.title}" (${comparison.earlierReport.reportDate}) nor "${comparison.laterReport.title}" (${comparison.laterReport.reportDate}) contains measurements for ${requestedNames}. I am abstaining rather than guessing.`,
+        citations: [],
+      };
+    }
+  }
+
+  const lines = [
+    `Comparison between [${comparison.earlierReport.title} — ${comparison.earlierReport.reportDate}] and [${comparison.laterReport.title} — ${comparison.laterReport.reportDate}]:`,
+  ];
+
+  if (rows.length > 0) {
+    lines.push('\nCompatible Measurements:');
+    for (const r of rows) {
+      const sign = r.absoluteChange > 0 ? '+' : '';
+      const pct = r.percentChange !== null ? ` (${sign}${r.percentChange}%)` : '';
+      const norm = r.unitConverted ? ` [${r.normalizationNote}]` : '';
+      const flagText = r.flags.length ? ` — Flags: ${r.flags.map((f) => f.message).join('; ')}` : '';
+      lines.push(
+        `• ${r.label}: ${r.previousValue} ${r.unit} (${comparison.earlierReport.reportDate}) → ${r.latestValue} ${r.unit} (${comparison.laterReport.reportDate}) | Change: ${sign}${r.absoluteChange} ${r.unit}${pct}${norm}${flagText}`
+      );
+    }
+  } else if (!/\b(missing|incompatib)\b/i.test(lower)) {
+    lines.push('\nNo overlapping measurements with compatible units were found between these two reports.');
+  }
+
+  if (incompRows.length > 0) {
+    lines.push('\nIncompatible / Uncomparable Measurements (Not Compared):');
+    for (const inc of incompRows) {
+      lines.push(
+        `• ${inc.label}: ${inc.previousValue} ${inc.previousUnit || '(no unit)'} vs ${inc.latestValue} ${inc.latestUnit || '(no unit)'} — ${inc.reason}`
+      );
+    }
+  }
+
+  if (missingRows.length > 0) {
+    lines.push('\nMeasurements Present in Only One Report:');
+    for (const mis of missingRows) {
+      lines.push(`• ${mis.label}: ${mis.reason}`);
+    }
+  }
+
+  lines.push(
+    '\nNote: Numerical changes and flags reflect extracted values and transparent rules for physician review—not a medical diagnosis.'
+  );
+
+  return {
+    abstained: false,
+    reply: lines.join('\n'),
+    citations: buildComparisonCitations(comparison),
   };
 }
 
@@ -164,12 +284,12 @@ function buildDeterministicGroundedReply(question, records, retrieval) {
 }
 
 /**
- * @desc    Ask questions grounded strictly in authenticated user's verified medical records
+ * @desc    Ask questions grounded strictly in authenticated user's verified medical records & comparisons
  * @route   POST /api/assistant/records-chat
  * @access  Private
  */
 const chatWithMedicalRecords = asyncHandler(async (req, res) => {
-  const { message } = req.body;
+  const { message, baseId, targetId } = req.body;
   if (!message || typeof message !== 'string' || !message.trim()) {
     res.status(400);
     throw new Error('Question message is required.');
@@ -177,18 +297,33 @@ const chatWithMedicalRecords = asyncHandler(async (req, res) => {
 
   const question = message.trim();
 
-  const records = isMongoConnected()
+  const records = usesMongoStorage()
     ? await MedicalRecord.find({ userId: req.user._id }).sort({ reportDate: -1, createdAt: -1 })
     : localMedicalRecordStore.getRecordsByUser(req.user._id);
 
-  // Separate verified vs all records; prefer verified records if available, else include with explicit status
   const verifiedRecords = records.filter((r) => !r.needsVerification);
   const recordsForGrounding = verifiedRecords.length > 0 ? verifiedRecords : records;
 
   const retrieval = retrieveRelevantRecords(question, recordsForGrounding);
+  const wantsComparison = isComparisonIntent(question, baseId, targetId);
+  const comparison = wantsComparison ? buildComparisonContext(recordsForGrounding, baseId, targetId) : null;
 
-  // Strict abstention if no records or no matching biomarker/data in records
-  if (recordsForGrounding.length === 0 || retrieval.matchedEntries.length === 0) {
+  // Check if user specifically asked about missing/incompatible/comparison across 2 reports
+  if (wantsComparison && recordsForGrounding.length < 2) {
+    return res.status(200).json({
+      success: true,
+      provider: 'deterministic_grounded',
+      abstained: true,
+      reply:
+        'A longitudinal comparison requires at least two saved medical reports from different dates. Currently you have ' +
+        `${recordsForGrounding.length} record${recordsForGrounding.length === 1 ? '' : 's'}. Please upload and verify a second report first.`,
+      citations: retrieval.matchedCitations,
+      recordsEvaluated: recordsForGrounding.length,
+    });
+  }
+
+  // Strict abstention if no records or (not a comparison and no matching biomarker/data)
+  if (recordsForGrounding.length === 0 || (!comparison && retrieval.matchedEntries.length === 0)) {
     const deterministic = buildDeterministicGroundedReply(question, recordsForGrounding, retrieval);
     return res.status(200).json({
       success: true,
@@ -200,35 +335,56 @@ const chatWithMedicalRecords = asyncHandler(async (req, res) => {
     });
   }
 
+  // If comparison mode and deterministic check finds specific asked biomarker missing from both compared reports, abstain early
+  if (comparison && retrieval.mentionedBios.length > 0) {
+    const deterministicCmpCheck = buildDeterministicComparisonReply(question, comparison, retrieval);
+    if (deterministicCmpCheck.abstained) {
+      return res.status(200).json({
+        success: true,
+        provider: 'deterministic_grounded',
+        abstained: true,
+        reply: deterministicCmpCheck.reply,
+        citations: [],
+        recordsEvaluated: recordsForGrounding.length,
+      });
+    }
+  }
+
+  const activeCitations = comparison ? buildComparisonCitations(comparison) : retrieval.matchedCitations;
+
   const apiKeys = getApiKeys();
   if (apiKeys.length > 0) {
-    const compactContext = retrieval.matchedEntries.map((entry) => ({
-      reportId: entry.record._id,
-      title: entry.record.title,
-      reportDate: entry.record.reportDate,
-      labName: entry.record.labName || '',
-      sourceFile: entry.record.sourceFile?.originalName || '',
-      verified: !entry.record.needsVerification,
-      measurements: entry.measurements.map((m) => ({
-        label: m.label,
-        value: m.value,
-        unit: m.unit,
-        referenceRange: m.referenceRange || '',
-        status: m.status,
+    const compactContext = {
+      records: retrieval.matchedEntries.map((entry) => ({
+        reportId: entry.record._id,
+        title: entry.record.title,
+        reportDate: entry.record.reportDate,
+        labName: entry.record.labName || '',
+        sourceFile: entry.record.sourceFile?.originalName || '',
+        verified: !entry.record.needsVerification,
+        measurements: entry.measurements.map((m) => ({
+          label: m.label,
+          value: m.value,
+          unit: m.unit,
+          referenceRange: m.referenceRange || '',
+          status: m.status,
+        })),
       })),
-    }));
+      ...(comparison ? { reportComparison: comparison } : {}),
+    };
 
-    const systemInstruction = `You are the AyuNexus AI Clinical Records Assistant.
+    const systemInstruction = `You are the AyuNexus AI Clinical Records & Longitudinal Comparison Assistant.
 RULES:
-1. Answer ONLY using the JSON medical records provided below.
-2. Always cite the exact report title and reportDate (e.g., "[Report Title — YYYY-MM-DD]") that supports each value.
-3. If the records do not contain the exact information requested, ABSTAIN explicitly and state which data is missing.
-4. NEVER fabricate numbers, reference ranges, dates, or citations.
-5. NEVER provide a medical diagnosis or prescribe treatment.
-6. NEVER mix Ayurvedic recommendations into modern medical report interpretation.
-7. Be concise, factual, and transparent.
+1. Answer ONLY using the JSON medical records and reportComparison provided below.
+2. Always cite the exact report title and reportDate (e.g., "[Report Title — YYYY-MM-DD]") that supports each value or comparison.
+3. When answering about comparisons, quote exact previousValue, latestValue, absoluteChange, percentChange, and any unit normalizationNote.
+4. Clearly explain any missingFromEarlier, missingFromLater, or incompatible unit measurements from reportComparison when relevant.
+5. If the records do not contain the exact information requested, ABSTAIN explicitly and state which data is missing.
+6. NEVER fabricate numbers, reference ranges, dates, or citations.
+7. NEVER provide a medical diagnosis or prescribe treatment, and NEVER present changes as diagnoses.
+8. NEVER mix Ayurvedic recommendations into modern medical report interpretation.
 
-USER MEDICAL RECORDS CONTEXT:
+USER MEDICAL RECORDS & COMPARISON CONTEXT:
 ${JSON.stringify(compactContext, null, 2)}`;
 
     for (const modelName of [...new Set(CANDIDATE_MODELS)]) {
@@ -247,7 +403,7 @@ ${JSON.stringify(compactContext, null, 2)}`;
               provider: `gemini (${modelName})`,
               abstained: false,
               reply: text,
-              citations: retrieval.matchedCitations,
+              citations: activeCitations,
               recordsEvaluated: recordsForGrounding.length,
             });
           }
@@ -259,7 +415,10 @@ ${JSON.stringify(compactContext, null, 2)}`;
   }
 
   // Deterministic grounded fallback (zero hallucination)
-  const fallback = buildDeterministicGroundedReply(question, recordsForGrounding, retrieval);
+  const fallback = comparison
+    ? buildDeterministicComparisonReply(question, comparison, retrieval)
+    : buildDeterministicGroundedReply(question, recordsForGrounding, retrieval);
+
   return res.status(200).json({
     success: true,
     provider: 'deterministic_grounded',

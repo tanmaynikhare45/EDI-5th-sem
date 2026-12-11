@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Bot,
   Send,
@@ -8,24 +8,37 @@ import {
   FileText,
   Loader2,
   AlertCircle,
+  GitCompare,
+  ExternalLink,
 } from 'lucide-react';
 import AppShell from '../components/layout/AppShell';
+import SourceReportModal from '../components/medical/SourceReportModal';
 import api from '../utils/api';
 
-const SUGGESTED_QUESTIONS = [
+const SINGLE_REPORT_QUESTIONS = [
   'Summarize my latest verified lab report values.',
   'What is my latest hemoglobin level?',
-  'What are my glucose and cholesterol values?',
   'What is my Vitamin D level?',
 ];
 
+const COMPARISON_QUESTIONS = [
+  'Compare my two selected reports and summarize the changes.',
+  'Which measurements were missing or had incompatible units between reports?',
+  'How did my glucose and hemoglobin change between reports?',
+];
+
 const AIAssistantPage = () => {
+  const [searchParams] = useSearchParams();
   const [records, setRecords] = useState([]);
   const [loadingRecords, setLoadingRecords] = useState(true);
+  const [baseId, setBaseId] = useState(searchParams.get('baseId') || '');
+  const [targetId, setTargetId] = useState(searchParams.get('targetId') || '');
+  const [sourceModalRecord, setSourceModalRecord] = useState(null);
+
   const [messages, setMessages] = useState([
     {
       sender: 'bot',
-      text: 'Hello! I am the AyuNexus AI Clinical Records Assistant. I answer questions strictly from your saved medical records, cite the exact source report, and abstain when a measurement is not in your records.',
+      text: 'Hello! I am the AyuNexus AI Clinical Records & Comparison Assistant. I answer questions strictly from your saved medical records, cite the exact supporting reports and values, and abstain when requested data is missing.',
       citations: [],
       abstained: false,
     },
@@ -37,7 +50,16 @@ const AIAssistantPage = () => {
     const loadRecords = async () => {
       try {
         const res = await api.get('/medical-records');
-        setRecords(Array.isArray(res.data?.records) ? res.data.records : []);
+        const list = Array.isArray(res.data?.records) ? res.data.records : [];
+        setRecords(list);
+
+        if (list.length >= 2) {
+          const sorted = [...list].sort(
+            (a, b) => new Date(a.reportDate || a.createdAt) - new Date(b.reportDate || b.createdAt)
+          );
+          setBaseId((prev) => prev || sorted[0]._id);
+          setTargetId((prev) => prev || sorted[sorted.length - 1]._id);
+        }
       } catch {
         setRecords([]);
       } finally {
@@ -56,7 +78,12 @@ const AIAssistantPage = () => {
     setSending(true);
 
     try {
-      const res = await api.post('/assistant/records-chat', { message: q });
+      const payload = { message: q };
+      if (baseId && targetId && baseId !== targetId) {
+        payload.baseId = baseId;
+        payload.targetId = targetId;
+      }
+      const res = await api.post('/assistant/records-chat', payload);
       setMessages((prev) => [
         ...prev,
         {
@@ -87,19 +114,40 @@ const AIAssistantPage = () => {
     sendQuestion(input);
   };
 
+  const openCitationSource = (cit) => {
+    const matched = records.find((r) => String(r._id) === String(cit.recordId));
+    setSourceModalRecord(
+      matched || {
+        _id: cit.recordId,
+        title: cit.title,
+        reportDate: cit.reportDate,
+        sourceFile: { originalName: cit.sourceFile },
+      }
+    );
+  };
+
   const verifiedCount = records.filter((r) => !r.needsVerification).length;
+  const promptList = records.length >= 2 ? COMPARISON_QUESTIONS : SINGLE_REPORT_QUESTIONS;
 
   return (
     <AppShell
       title="Report-Grounded AI Health Assistant"
-      subtitle="Answers strictly from your verified medical records with explicit report citations"
+      subtitle="Answers strictly from your verified medical records and longitudinal comparisons with explicit citations"
       actions={
-        <Link
-          to="/ayurvedic-wellness"
-          className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl hover:bg-emerald-100"
-        >
-          Ayurvedic Wellness Hub
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            to="/health-timeline"
+            className="text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-xl hover:bg-blue-100"
+          >
+            Timeline &amp; Compare
+          </Link>
+          <Link
+            to="/ayurvedic-wellness"
+            className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl hover:bg-emerald-100"
+          >
+            Ayurvedic Hub
+          </Link>
+        </div>
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -132,16 +180,53 @@ const AIAssistantPage = () => {
             )}
           </div>
 
+          {records.length >= 2 && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <GitCompare className="w-4 h-4 text-blue-600" />
+                <h2 className="text-sm font-bold text-slate-900">Active Comparison Pair</h2>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Report A</label>
+                <select
+                  value={baseId}
+                  onChange={(e) => setBaseId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                >
+                  {records.map((r) => (
+                    <option key={r._id} value={r._id}>
+                      {r.reportDate} — {r.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Report B</label>
+                <select
+                  value={targetId}
+                  onChange={(e) => setTargetId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                >
+                  {records.map((r) => (
+                    <option key={r._id} value={r._id}>
+                      {r.reportDate} — {r.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <div className="flex items-center gap-2 mb-2">
               <ShieldAlert className="w-5 h-5 text-blue-600" />
               <h2 className="text-sm font-bold text-slate-900">Strict Grounding Rules</h2>
             </div>
             <ul className="text-xs text-slate-600 space-y-1.5 list-disc pl-4">
-              <li>Retrieves values only from your saved records.</li>
-              <li>Cites the exact supporting report title and date.</li>
-              <li>Abstains when records do not contain the answer.</li>
-              <li>Keeps clinical lab answers separate from Ayurvedic advice.</li>
+              <li>Retrieves values only from your saved records &amp; comparisons.</li>
+              <li>Cites exact supporting report titles and dates (click to open source).</li>
+              <li>Abstains when records do not contain the requested biomarker.</li>
+              <li>Never presents changes as diagnoses or mixes Ayurvedic advice here.</li>
             </ul>
           </div>
 
@@ -150,7 +235,7 @@ const AIAssistantPage = () => {
               Try Grounded Prompts
             </h3>
             <div className="space-y-2">
-              {SUGGESTED_QUESTIONS.map((q) => (
+              {promptList.map((q) => (
                 <button
                   key={q}
                   type="button"
@@ -166,14 +251,14 @@ const AIAssistantPage = () => {
         </div>
 
         {/* Chat Area */}
-        <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 flex flex-col h-[580px] overflow-hidden">
+        <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 flex flex-col h-[600px] overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700">
                 <Bot className="w-4 h-4" />
               </div>
               <div>
-                <p className="text-sm font-bold text-slate-900">Clinical Records Assistant</p>
+                <p className="text-sm font-bold text-slate-900">Clinical Records &amp; Comparison Assistant</p>
                 <p className="text-[11px] text-slate-500">Citation-backed &amp; non-diagnostic</p>
               </div>
             </div>
@@ -204,19 +289,22 @@ const AIAssistantPage = () => {
                   {msg.sender === 'bot' && msg.citations && msg.citations.length > 0 && (
                     <div className="mt-3 pt-2.5 border-t border-slate-100">
                       <p className="text-[11px] font-semibold text-slate-500 mb-1.5">
-                        Supporting Reports:
+                        Supporting Reports (click to view source):
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {msg.citations.map((cit) => (
-                          <span
+                          <button
                             key={cit.recordId}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-medium"
+                            type="button"
+                            onClick={() => openCitationSource(cit)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 text-[11px] font-medium"
                           >
                             <FileText className="w-3 h-3" />
                             <span>
                               {cit.title} ({cit.reportDate})
                             </span>
-                          </span>
+                            {cit.hasSourceFile && <ExternalLink className="w-2.5 h-2.5 ml-0.5" />}
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -229,7 +317,7 @@ const AIAssistantPage = () => {
               <div className="flex justify-start">
                 <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 text-xs text-slate-500 flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
-                  <span>Retrieving matching values from your records...</span>
+                  <span>Retrieving matching values and comparison details...</span>
                 </div>
               </div>
             )}
@@ -240,7 +328,7 @@ const AIAssistantPage = () => {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about a lab value, report date, or trend in your saved records..."
+              placeholder="Ask about lab values, longitudinal changes, or missing/incompatible units..."
               disabled={sending}
               className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-teal-500 outline-none"
             />
@@ -255,6 +343,13 @@ const AIAssistantPage = () => {
           </form>
         </div>
       </div>
+
+      {sourceModalRecord && (
+        <SourceReportModal
+          record={sourceModalRecord}
+          onClose={() => setSourceModalRecord(null)}
+        />
+      )}
     </AppShell>
   );
 };

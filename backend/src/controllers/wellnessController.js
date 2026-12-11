@@ -3,7 +3,7 @@ const asyncHandler = require('express-async-handler');
 const { GoogleGenAI } = require('@google/genai');
 const User = require('../models/User');
 const WellnessLog = require('../models/WellnessLog');
-const { isMongoConnected } = require('../config/db');
+const { usesMongoStorage } = require('../config/db');
 const localUserStore = require('../utils/localUserStore');
 const localWellnessStore = require('../utils/localWellnessStore');
 const { analyzeMealDeterministically } = require('../services/nutritionKnowledgeBase');
@@ -24,7 +24,7 @@ const getGeminiClient = () => {
 
 // Helper to fetch freshest user document
 const getFullUser = async (userId) => {
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     return await User.findById(userId).select('-password');
   }
   return localUserStore.findUserById(userId);
@@ -161,30 +161,26 @@ You MUST return ONLY valid JSON matching this schema:
     mealBalance: analysisResult.mealBalance,
   };
 
-  try {
-    if (isMongoConnected()) {
-      const today = new Date().toISOString().split('T')[0];
-      await WellnessLog.findOneAndUpdate(
-        { userId: req.user._id, date: today },
-        {
-          $push: {
-            meals: {
-              foodName: savedEntry.foodSummary,
-              calories: savedEntry.calories,
-              protein: savedEntry.protein,
-              carbs: savedEntry.carbs,
-              fat: savedEntry.fat,
-              fiber: savedEntry.fiber,
-            },
+  if (usesMongoStorage()) {
+    const today = new Date().toISOString().split('T')[0];
+    await WellnessLog.findOneAndUpdate(
+      { userId: req.user._id, date: today },
+      {
+        $push: {
+          meals: {
+            foodName: savedEntry.foodSummary,
+            calories: savedEntry.calories,
+            protein: savedEntry.protein,
+            carbs: savedEntry.carbs,
+            fat: savedEntry.fat,
+            fiber: savedEntry.fiber,
           },
         },
-        { upsert: true, new: true }
-      );
-    } else {
-      localWellnessStore.saveAnalyzedMeal(req.user._id, savedEntry);
-    }
-  } catch (err) {
-    console.warn('[WellnessController] Could not persist meal to daily log:', err.message);
+      },
+      { upsert: true, new: true }
+    );
+  } else {
+    localWellnessStore.saveAnalyzedMeal(req.user._id, savedEntry);
   }
 
   res.status(200).json({
@@ -389,7 +385,7 @@ Return ONLY valid JSON:
   }
 
   // Persist plan to user record
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     await User.findByIdAndUpdate(req.user._id, { wellnessPlan: plan });
   } else {
     localWellnessStore.savePlan(req.user._id, plan);
@@ -410,7 +406,7 @@ Return ONLY valid JSON:
 const getWellnessPlan = asyncHandler(async (req, res) => {
   let plan = null;
 
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     const user = await User.findById(req.user._id).select('wellnessPlan');
     plan = user?.wellnessPlan || null;
   } else {
@@ -449,7 +445,7 @@ const logTrackingEntry = asyncHandler(async (req, res) => {
 
   let log = null;
 
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     const updatePayload = {
       updatedAt: new Date(),
     };
@@ -504,7 +500,7 @@ const getTrackingLogs = asyncHandler(async (req, res) => {
   const limit = parseInt(req.query.limit, 10) || 30;
   let logs = [];
 
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     logs = await WellnessLog.find({ userId: req.user._id })
       .sort({ date: 1 })
       .limit(limit);
@@ -529,7 +525,7 @@ const getWellnessStats = asyncHandler(async (req, res) => {
   const user = await getFullUser(req.user._id);
 
   let logs = [];
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     logs = await WellnessLog.find({ userId: req.user._id }).sort({ date: -1 }).limit(14);
   } else {
     logs = localWellnessStore.getLogsByUser(req.user._id).slice(0, 14);
@@ -652,7 +648,7 @@ const getHealthReportData = asyncHandler(async (req, res) => {
   const user = await getFullUser(req.user._id);
 
   let logs = [];
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     logs = await WellnessLog.find({ userId: req.user._id }).sort({ date: -1 }).limit(14);
   } else {
     logs = localWellnessStore.getLogsByUser(req.user._id).slice(0, 14);

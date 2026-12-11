@@ -14,6 +14,7 @@ const {
   deleteMedicalRecord,
   getMedicalTimeline,
   compareMedicalRecords,
+  getMedicalRecordSourceFile,
 } = require('../controllers/medicalRecordController');
 
 const router = express.Router();
@@ -76,6 +77,7 @@ router.post('/extract', protect, handleUpload, extractMedicalDocument);
 router.get('/timeline', protect, getMedicalTimeline);
 router.get('/compare', protect, compareMedicalRecords);
 router.route('/').get(protect, getMedicalRecords).post(protect, createMedicalRecord);
+router.get('/:id/source', protect, getMedicalRecordSourceFile);
 router
   .route('/:id')
   .get(protect, getMedicalRecordById)

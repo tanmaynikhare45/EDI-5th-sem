@@ -41,6 +41,12 @@ const upload = multer({
 const handleXrayUpload = (req, res, next) => {
   upload.single('xray')(req, res, (err) => {
     if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({
+          success: false,
+          message: 'File exceeds the maximum allowed size of 10 MB.',
+        });
+      }
       return res.status(400).json({
         success: false,
         message: err.message || 'X-ray image validation failed.',
@@ -52,5 +58,6 @@ const handleXrayUpload = (req, res, next) => {
 
 router.get('/status', protect, getXrayResearchStatus);
 router.post('/analyze', protect, handleXrayUpload, analyzeXrayResearch);
+router.post('/predict', protect, handleXrayUpload, analyzeXrayResearch);
 
 module.exports = router;

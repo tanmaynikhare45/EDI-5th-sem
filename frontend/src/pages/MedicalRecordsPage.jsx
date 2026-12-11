@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   FileUp,
   CheckCircle2,
@@ -10,8 +11,11 @@ import {
   Save,
   Loader2,
   Search,
+  GitCompare,
+  ExternalLink,
 } from 'lucide-react';
 import AppShell from '../components/layout/AppShell';
+import SourceReportModal from '../components/medical/SourceReportModal';
 import api from '../utils/api';
 
 const EMPTY_MEASUREMENT = () => ({
@@ -54,6 +58,7 @@ const MedicalRecordsPage = () => {
   const [recordsError, setRecordsError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewingRecord, setViewingRecord] = useState(null);
+  const [sourceModalRecord, setSourceModalRecord] = useState(null);
 
   const fetchRecords = async () => {
     setLoadingRecords(true);
@@ -262,16 +267,51 @@ const MedicalRecordsPage = () => {
       title="Medical Records & Document Intelligence"
       subtitle="Upload lab reports (PDF, JPG, PNG), review OCR extractions, and save verified biomarkers"
       actions={
-        <button
-          type="button"
-          onClick={handleStartManualEntry}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
-        >
-          <Plus className="w-4 h-4 text-teal-600" />
-          <span>Manual Entry</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {records.length >= 2 && (
+            <Link
+              to="/health-timeline"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+            >
+              <GitCompare className="w-4 h-4" />
+              <span>Compare Reports</span>
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={handleStartManualEntry}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+          >
+            <Plus className="w-4 h-4 text-teal-600" />
+            <span>Manual Entry</span>
+          </button>
+        </div>
       }
     >
+      {/* Longitudinal Workflow Banner when 2+ reports exist */}
+      {records.length >= 2 && (
+        <div className="mb-6 p-4 rounded-2xl bg-teal-50 border border-teal-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <GitCompare className="w-5 h-5 text-teal-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-bold text-slate-900">
+                {records.length} medical reports ready for longitudinal analysis
+              </p>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Compare overlapping biomarkers, normalize compatible units, inspect timeline charts, and query the AI assistant with citations.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/health-timeline"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shrink-0"
+          >
+            <GitCompare className="w-4 h-4" />
+            <span>Open Longitudinal Comparison</span>
+          </Link>
+        </div>
+      )}
+
       {/* Upload Card */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 mb-6 shadow-xs">
         <form onSubmit={handleExtract} className="space-y-4">
@@ -640,7 +680,17 @@ const MedicalRecordsPage = () => {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {rec.sourceFile?.storedFilename && (
+                      <button
+                        type="button"
+                        onClick={() => setSourceModalRecord(rec)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Open Source</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setViewingRecord(viewingRecord?._id === rec._id ? null : rec)}
@@ -707,6 +757,12 @@ const MedicalRecordsPage = () => {
           </div>
         )}
       </div>
+      {sourceModalRecord && (
+        <SourceReportModal
+          record={sourceModalRecord}
+          onClose={() => setSourceModalRecord(null)}
+        />
+      )}
     </AppShell>
   );
 };

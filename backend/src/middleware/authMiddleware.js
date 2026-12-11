@@ -1,8 +1,17 @@
 const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
+const mongoose = require('mongoose');
 const User = require('../models/User');
-const { isMongoConnected } = require('../config/db');
+const { usesMongoStorage } = require('../config/db');
 const localUserStore = require('../utils/localUserStore');
+
+const findUserForToken = async (id) => {
+  if (usesMongoStorage()) {
+    if (!mongoose.Types.ObjectId.isValid(id)) return null;
+    return User.findById(id).select('-password');
+  }
+  return localUserStore.publicUser(localUserStore.findUserById(id));
+};
 
 const protect = asyncHandler(async (req, res, next) => {
   let token;
@@ -18,28 +27,20 @@ const protect = asyncHandler(async (req, res, next) => {
     throw new Error('Not authorized, no token');
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'ayuraksha_dev_jwt_secret');
-
-    if (isMongoConnected()) {
-      req.user = await User.findById(decoded.id).select('-password');
-    } else {
-      req.user = localUserStore.publicUser(localUserStore.findUserById(decoded.id));
-    }
-
-    if (!req.user) {
-      res.status(401);
-      throw new Error('Not authorized, user not found');
-    }
-
-    next();
-  } catch (error) {
-    if (res.statusCode === 401) {
-      throw error;
-    }
+    decoded = jwt.verify(token, process.env.JWT_SECRET || 'ayuraksha_dev_jwt_secret');
+  } catch {
     res.status(401);
     throw new Error('Not authorized, token failed');
   }
+
+  req.user = await findUserForToken(decoded.id);
+  if (!req.user) {
+    res.status(401);
+    throw new Error('Not authorized, user not found');
+  }
+  next();
 });
 
 const optionalProtect = asyncHandler(async (req, res, next) => {
@@ -55,19 +56,16 @@ const optionalProtect = asyncHandler(async (req, res, next) => {
     return next();
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'ayuraksha_dev_jwt_secret');
-
-    if (isMongoConnected()) {
-      req.user = await User.findById(decoded.id).select('-password');
-    } else {
-      req.user = localUserStore.publicUser(localUserStore.findUserById(decoded.id));
-    }
+    decoded = jwt.verify(token, process.env.JWT_SECRET || 'ayuraksha_dev_jwt_secret');
   } catch {
     // If token is invalid or expired, continue as guest
     req.user = null;
+    return next();
   }
 
+  req.user = await findUserForToken(decoded.id);
   next();
 });
 

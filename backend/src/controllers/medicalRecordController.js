@@ -4,11 +4,12 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const MedicalRecord = require('../models/MedicalRecord');
-const { isMongoConnected } = require('../config/db');
+const { usesMongoStorage } = require('../config/db');
 const localMedicalRecordStore = require('../utils/localMedicalRecordStore');
 const {
   processUploadedMedicalFile,
   computeStatus,
+  resolveCanonicalKey,
 } = require('../services/medicalExtractionService');
 const {
   compareTwoReports,
@@ -41,7 +42,7 @@ function normalizeMeasurements(inputMeasurements, markAllVerified = false) {
 
       return {
         id: m.id || crypto.randomUUID(),
-        canonicalKey: String(m.canonicalKey || m.label.toLowerCase().replace(/[^a-z0-9]+/g, '_')),
+        canonicalKey: resolveCanonicalKey(m.label, m.canonicalKey),
         label: String(m.label).trim(),
         rawLabel: String(m.rawLabel || ''),
         value: numericValue,
@@ -130,7 +131,7 @@ const createMedicalRecord = asyncHandler(async (req, res) => {
   };
 
   let created;
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     created = await MedicalRecord.create({
       userId: req.user._id,
       ...payload,
@@ -152,7 +153,7 @@ const createMedicalRecord = asyncHandler(async (req, res) => {
  */
 const getMedicalRecords = asyncHandler(async (req, res) => {
   let records;
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     records = await MedicalRecord.find({ userId: req.user._id }).sort({ reportDate: -1, createdAt: -1 });
   } else {
     records = localMedicalRecordStore.getRecordsByUser(req.user._id);
@@ -172,7 +173,7 @@ const getMedicalRecords = asyncHandler(async (req, res) => {
  */
 const getMedicalRecordById = asyncHandler(async (req, res) => {
   let record;
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     record = await MedicalRecord.findOne({ _id: req.params.id, userId: req.user._id });
   } else {
     record = localMedicalRecordStore.getRecordByIdForUser(req.params.id, req.user._id);
@@ -197,7 +198,7 @@ const getMedicalRecordById = asyncHandler(async (req, res) => {
 const updateMedicalRecord = asyncHandler(async (req, res) => {
   const { title, reportType, reportDate, labName, measurements, markVerified, notes } = req.body;
 
-  const existing = isMongoConnected()
+  const existing = usesMongoStorage()
     ? await MedicalRecord.findOne({ _id: req.params.id, userId: req.user._id })
     : localMedicalRecordStore.getRecordByIdForUser(req.params.id, req.user._id);
 
@@ -225,7 +226,7 @@ const updateMedicalRecord = asyncHandler(async (req, res) => {
   };
 
   let updated;
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     updated = await MedicalRecord.findOneAndUpdate(
       { _id: req.params.id, userId: req.user._id },
       { $set: updates },
@@ -248,7 +249,7 @@ const updateMedicalRecord = asyncHandler(async (req, res) => {
  */
 const deleteMedicalRecord = asyncHandler(async (req, res) => {
   let removed;
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     removed = await MedicalRecord.findOneAndDelete({ _id: req.params.id, userId: req.user._id });
   } else {
     removed = localMedicalRecordStore.deleteRecordForUser(req.params.id, req.user._id);
@@ -278,7 +279,7 @@ const deleteMedicalRecord = asyncHandler(async (req, res) => {
  * @access  Private
  */
 const getMedicalTimeline = asyncHandler(async (req, res) => {
-  const records = isMongoConnected()
+  const records = usesMongoStorage()
     ? await MedicalRecord.find({ userId: req.user._id }).sort({ reportDate: 1, createdAt: 1 })
     : localMedicalRecordStore.getRecordsByUser(req.user._id);
 
@@ -308,7 +309,7 @@ const compareMedicalRecords = asyncHandler(async (req, res) => {
   let baseRecord;
   let targetRecord;
 
-  if (isMongoConnected()) {
+  if (usesMongoStorage()) {
     [baseRecord, targetRecord] = await Promise.all([
       MedicalRecord.findOne({ _id: baseId, userId: req.user._id }),
       MedicalRecord.findOne({ _id: targetId, userId: req.user._id }),
@@ -330,6 +331,43 @@ const compareMedicalRecords = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * @desc    Stream/download original uploaded source report for authenticated owner
+ * @route   GET /api/medical-records/:id/source
+ * @access  Private
+ */
+const getMedicalRecordSourceFile = asyncHandler(async (req, res) => {
+  const record = usesMongoStorage()
+    ? await MedicalRecord.findOne({ _id: req.params.id, userId: req.user._id })
+    : localMedicalRecordStore.getRecordByIdForUser(req.params.id, req.user._id);
+
+  if (!record) {
+    res.status(404);
+    throw new Error('Medical record not found.');
+  }
+
+  const storedFilename = record.sourceFile?.storedFilename;
+  if (!storedFilename) {
+    res.status(404);
+    throw new Error('No original uploaded file is attached to this record.');
+  }
+
+  const safeFilename = path.basename(storedFilename);
+  const fullPath = path.join(UPLOADS_DIR, safeFilename);
+
+  if (!fs.existsSync(fullPath)) {
+    res.status(404);
+    throw new Error('Original source file is no longer available on disk.');
+  }
+
+  const originalName = (record.sourceFile?.originalName || safeFilename).replace(/["\r\n]/g, '');
+  const mimeType = record.sourceFile?.mimeType || 'application/octet-stream';
+
+  res.setHeader('Content-Type', mimeType);
+  res.setHeader('Content-Disposition', `inline; filename="${originalName}"`);
+  return res.sendFile(fullPath);
+});
+
 module.exports = {
   extractMedicalDocument,
   createMedicalRecord,
@@ -339,4 +377,5 @@ module.exports = {
   deleteMedicalRecord,
   getMedicalTimeline,
   compareMedicalRecords,
+  getMedicalRecordSourceFile,
 };

@@ -605,9 +605,31 @@ async function processUploadedMedicalFile(file) {
   };
 }
 
+function resolveCanonicalKey(label, existingKey) {
+  if (existingKey && existingKey !== 'custom') {
+    const known = BIOMARKER_CATALOG.find((b) => b.canonicalKey === existingKey);
+    if (known) return known.canonicalKey;
+  }
+
+  const lower = String(label || '').trim().toLowerCase();
+  if (!lower) return 'custom';
+
+  for (const bio of BIOMARKER_CATALOG) {
+    if (lower === bio.label.toLowerCase()) return bio.canonicalKey;
+    for (const alias of bio.aliases) {
+      const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
+      if (regex.test(lower)) return bio.canonicalKey;
+    }
+  }
+
+  return lower.replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'custom';
+}
+
 module.exports = {
   processUploadedMedicalFile,
   extractStructuredMeasurements,
   computeStatus,
+  resolveCanonicalKey,
   BIOMARKER_CATALOG,
 };

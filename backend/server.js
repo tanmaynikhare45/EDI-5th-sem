@@ -1,6 +1,9 @@
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 const app = require('./src/app');
 const connectDB = require('./src/config/db');
+const { usesMongoStorage } = require('./src/config/db');
+const mongoose = require('mongoose');
 const User = require('./src/models/User');
 const localUserStore = require('./src/utils/localUserStore');
 
@@ -22,9 +25,11 @@ const seedMongoDemoUser = async () => {
 
 const start = async () => {
   const mongoReady = await connectDB();
-  await localUserStore.ensureDemoUser();
+  if (!mongoReady && !usesMongoStorage()) {
+    await localUserStore.ensureDemoUser();
+  }
 
-  if (mongoReady) {
+  if (mongoReady && process.env.SEED_DEMO_USER === 'true') {
     try {
       await seedMongoDemoUser();
     } catch (error) {
@@ -45,4 +50,11 @@ const start = async () => {
   });
 };
 
-start();
+start().catch(async (error) => {
+  const detail = error.message?.includes('MONGO_URI') || error.message?.includes('STORAGE_MODE')
+    ? error.message
+    : `MongoDB startup failed (${error.name || 'Error'}${error.code ? `, code ${error.code}` : ''}).`;
+  console.error(`[Startup] ${detail}`);
+  await mongoose.disconnect().catch(() => {});
+  process.exitCode = 1;
+});
