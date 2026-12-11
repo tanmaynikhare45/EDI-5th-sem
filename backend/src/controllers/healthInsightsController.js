@@ -2,6 +2,7 @@
 // Handles Health Insights requests using the trained ML model with intelligent Gemini AI fallback
 
 const asyncHandler = require('express-async-handler');
+const mongoose = require('mongoose');
 const { runMLInference, getVocabulary, getModelMetadata } = require('../services/healthInsightsMLService');
 const { generateGeminiHealthInsights } = require('../services/geminiHealthInsightsService');
 const { getConditionDosAndDonts } = require('../services/conditionDosAndDonts');
@@ -185,8 +186,41 @@ const getModelInfo = asyncHandler(async (req, res) => {
   });
 });
 
+const getHealthInsightHistory = asyncHandler(async (req, res) => {
+  if (!usesMongoStorage()) {
+    return res.status(200).json({ success: true, insights: [] });
+  }
+
+  const insights = await HealthInsight.find({ userId: req.user._id })
+    .sort({ createdAt: -1 })
+    .limit(50)
+    .lean();
+
+  return res.status(200).json({ success: true, insights });
+});
+
+const deleteHealthInsightHistoryItem = asyncHandler(async (req, res) => {
+  if (!usesMongoStorage() || !mongoose.Types.ObjectId.isValid(req.params.id)) {
+    res.status(404);
+    throw new Error('Health insight history item not found.');
+  }
+
+  const deleted = await HealthInsight.findOneAndDelete({
+    _id: req.params.id,
+    userId: req.user._id,
+  });
+  if (!deleted) {
+    res.status(404);
+    throw new Error('Health insight history item not found.');
+  }
+
+  return res.status(200).json({ success: true, id: String(deleted._id) });
+});
+
 module.exports = {
   predictHealth,
   getHealthOptions,
   getModelInfo,
+  getHealthInsightHistory,
+  deleteHealthInsightHistoryItem,
 };

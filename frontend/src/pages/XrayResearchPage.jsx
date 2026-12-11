@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ScanLine,
   Upload,
@@ -10,6 +10,8 @@ import {
   Cpu,
   BarChart3,
   RefreshCw,
+  History,
+  Trash2,
 } from 'lucide-react';
 import AppShell from '../components/layout/AppShell';
 import api from '../utils/api';
@@ -23,8 +25,12 @@ const XrayResearchPage = () => {
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
   const [sortOrder, setSortOrder] = useState('desc'); // 'desc' | 'asc' | 'alpha'
+  const [history, setHistory] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [historyError, setHistoryError] = useState('');
+  const [deletingReportId, setDeletingReportId] = useState(null);
 
-  const fetchStatus = async () => {
+  const fetchStatus = useCallback(async () => {
     setLoadingStatus(true);
     try {
       const res = await api.get('/xray-research/status');
@@ -41,11 +47,25 @@ const XrayResearchPage = () => {
     } finally {
       setLoadingStatus(false);
     }
-  };
+  }, []);
+
+  const fetchHistory = useCallback(async () => {
+    setLoadingHistory(true);
+    setHistoryError('');
+    try {
+      const response = await api.get('/xray-research/history');
+      setHistory(Array.isArray(response.data?.reports) ? response.data.reports : []);
+    } catch (err) {
+      setHistoryError(err.response?.data?.message || 'Unable to load saved X-ray reports.');
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, []);
 
   useEffect(() => {
     fetchStatus();
-  }, []);
+    fetchHistory();
+  }, [fetchStatus, fetchHistory]);
 
   useEffect(() => {
     return () => {
@@ -97,6 +117,7 @@ const XrayResearchPage = () => {
         timeout: 60000,
       });
       setResult(res.data);
+      fetchHistory();
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -105,6 +126,33 @@ const XrayResearchPage = () => {
       );
     } finally {
       setAnalyzing(false);
+    }
+  };
+
+  const handleViewHistory = (report) => {
+    setResult({
+      ...report,
+      reportId: report._id,
+      score_explanation: 'Saved raw TorchXRayVision model scores. These are not calibrated probabilities or diagnoses.',
+      previews: null,
+      telemetry: null,
+    });
+    setError('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDeleteReport = async (id) => {
+    if (!window.confirm('Delete this saved X-ray report? This cannot be undone.')) return;
+    setDeletingReportId(id);
+    setHistoryError('');
+    try {
+      await api.delete(`/xray-research/history/${id}`);
+      setHistory((items) => items.filter((item) => item._id !== id));
+      if (String(result?.reportId) === String(id)) setResult(null);
+    } catch (err) {
+      setHistoryError(err.response?.data?.message || 'Unable to delete this X-ray report.');
+    } finally {
+      setDeletingReportId(null);
     }
   };
 
@@ -287,6 +335,50 @@ const XrayResearchPage = () => {
           </div>
         </div>
       </div>
+
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 mb-6" aria-labelledby="xray-history-title">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div className="flex items-center gap-2">
+            <History className="w-5 h-5 text-teal-600" />
+            <div>
+              <h2 id="xray-history-title" className="text-base font-bold text-slate-900">My Saved X-ray Reports</h2>
+              <p className="text-xs text-slate-500">Latest 50 reports for your account</p>
+            </div>
+          </div>
+          <button type="button" onClick={fetchHistory} disabled={loadingHistory} className="text-xs font-semibold text-teal-700 hover:text-teal-900 disabled:opacity-50">
+            {loadingHistory ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+
+        {loadingHistory && history.length === 0 ? (
+          <div className="text-sm text-slate-500">Loading saved reports…</div>
+        ) : history.length === 0 ? (
+          <p className="text-sm text-slate-500">No saved reports yet. Completed analyses will appear here.</p>
+        ) : (
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+            {history.map((report) => (
+              <div key={report._id} className="flex items-center gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+                <button type="button" onClick={() => handleViewHistory(report)} className="min-w-0 flex-1 text-left">
+                  <span className="block text-sm font-bold text-slate-800 truncate">{report.sourceFile?.originalName || 'Chest X-ray report'}</span>
+                  <span className="block text-xs text-slate-600">{report.model_name} · {report.num_findings} findings</span>
+                  <span className="block text-[11px] text-slate-500 mt-1">{new Date(report.createdAt).toLocaleString()}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteReport(report._id)}
+                  disabled={deletingReportId === report._id}
+                  aria-label="Delete saved X-ray report"
+                  title="Delete saved report"
+                  className="shrink-0 p-2 rounded-lg text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  {deletingReportId === report._id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {historyError && <p role="alert" className="mt-3 text-xs text-rose-700">{historyError}</p>}
+      </section>
 
       {/* Empty State before first analysis */}
       {!result && !analyzing && (

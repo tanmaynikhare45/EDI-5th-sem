@@ -34,12 +34,12 @@ const getGeminiClient = (apiKey) => {
 };
 
 const getApiKeys = () => {
-  const keys = [
+  return [...new Set([
+    process.env.GEMINI_API_KEY,
     process.env.GEMINI_API_KEY_1,
     process.env.GEMINI_API_KEY_2,
     process.env.GEMINI_API_KEY_3,
-  ].filter(Boolean);
-  return keys;
+  ].filter(Boolean))];
 };
 
 const chatWithGemini = asyncHandler(async (req, res) => {
@@ -90,7 +90,7 @@ const chatWithGemini = asyncHandler(async (req, res) => {
   for (const modelName of candidateModels) {
     for (const apiKey of apiKeys) {
       try {
-        console.log(`[AyuBot] Attempting generation with model: ${modelName}, API key: ${apiKey.substring(0, 10)}...`);
+        console.log(`[AyuBot] Attempting generation with model: ${modelName}.`);
 
         const client = getGeminiClient(apiKey);
         let replyText = '';
@@ -153,7 +153,7 @@ const chatWithGemini = asyncHandler(async (req, res) => {
           errorMessage.includes('high demand') ||
           errorMessage.includes('unavailable');
         
-        console.error(`[AyuBot] Model ${modelName} error with API key ${apiKey.substring(0, 10)}... (retryable: ${isRetryable}):`, errorMessage);
+        console.error(`[AyuBot] Model ${modelName} request failed (retryable: ${isRetryable}):`, errorMessage);
         lastError = err;
         
         // If error is not retryable (permanent), mark for fallback

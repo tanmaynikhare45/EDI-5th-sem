@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const { protect } = require('../middleware/authMiddleware');
 const {
   getXrayResearchStatus,
+  getXrayReportHistory,
+  deleteXrayReportHistoryItem,
   analyzeXrayResearch,
 } = require('../controllers/xrayResearchController');
 
@@ -57,6 +59,8 @@ const handleXrayUpload = (req, res, next) => {
 };
 
 router.get('/status', protect, getXrayResearchStatus);
+router.get('/history', protect, getXrayReportHistory);
+router.delete('/history/:id', protect, deleteXrayReportHistoryItem);
 router.post('/analyze', protect, handleXrayUpload, analyzeXrayResearch);
 router.post('/predict', protect, handleXrayUpload, analyzeXrayResearch);
 

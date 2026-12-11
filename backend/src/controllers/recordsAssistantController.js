@@ -35,18 +35,35 @@ function findMentionedBiomarkers(question) {
   return matched;
 }
 
-function isComparisonIntent(question, baseId, targetId) {
-  if (baseId && targetId && baseId !== targetId) return true;
-  return /\b(compar|chang|differ|trend|shift|improv|worsen|increas|decreas|previous|between|missing|incompatib|normaliz|delta|progress|longitudinal)\b/i.test(
+function isComparisonIntent(question) {
+  // The UI keeps a comparison pair selected for convenience. A pair alone must
+  // not turn every chat message into a full report comparison.
+  return /\b(compare|compared|comparing|comparison|change|changes|changed|difference|differences|differ|different|trend|trends|shift|shifts|improve|improved|improvement|worsen|worsened|increase|increased|decrease|decreased|previous|between|missing|incompatible|normalize|normalized|delta|progress|longitudinal)\b/i.test(
     String(question || '')
   );
+}
+
+function isRecordQuestion(question, retrieval) {
+  return retrieval.mentionedBios.length > 0 ||
+    /\b(report|reports|record|records|lab|labs|test result|test results|measurement|measurements|biomarker|my results|my levels)\b/i.test(String(question || ''));
+}
+
+function buildGeneralHealthFallback(question) {
+  const fatigue = /\b(tired|fatigue|exhausted|low energy)\b/i.test(question);
+  return {
+    abstained: false,
+    citations: [],
+    reply: fatigue
+      ? 'Feeling tired can have many causes, including poor sleep, stress, dehydration, recent illness, medication effects, or health conditions. Your message alone is not enough to identify a cause, and I cannot diagnose it. If it persists, worsens, or affects daily life, consider discussing it with a healthcare professional. Seek urgent care for severe shortness of breath, chest pain, fainting, confusion, or sudden weakness. How long have you been feeling this way, and have you noticed other symptoms? I can also help review specific values from your saved reports if you ask about them.'
+      : 'I can help with general, non-diagnostic health information. I do not have enough information to assess your personal situation; share a little more context, or ask about a specific value in your saved reports for a cited, record-based answer. For urgent or severe symptoms, contact a healthcare professional or emergency service.',
+  };
 }
 
 function retrieveRelevantRecords(question, records) {
   const lower = String(question || '').toLowerCase();
   const mentionedBios = findMentionedBiomarkers(lower);
   const isSummaryQuery =
-    /\b(summar|all|latest|recent|overview|report|records|history|values|results|flagged|abnormal|compare|trend|change|missing|incompatible)\b/i.test(
+    /\b(summarize|summary|all|latest|recent|overview|report|reports|record|records|history|values|results|flagged|abnormal|compare|compared|comparing|comparison|trend|trends|change|changes|changed|missing|incompatible)\b/i.test(
       lower
     );
 
@@ -305,7 +322,8 @@ const chatWithMedicalRecords = asyncHandler(async (req, res) => {
   const recordsForGrounding = verifiedRecords.length > 0 ? verifiedRecords : records;
 
   const retrieval = retrieveRelevantRecords(question, recordsForGrounding);
-  const wantsComparison = isComparisonIntent(question, baseId, targetId);
+  const wantsComparison = isComparisonIntent(question);
+  const asksAboutRecords = isRecordQuestion(question, retrieval);
   const comparison = wantsComparison ? buildComparisonContext(recordsForGrounding, baseId, targetId) : null;
 
   // Check if user specifically asked about missing/incompatible/comparison across 2 reports
@@ -323,7 +341,7 @@ const chatWithMedicalRecords = asyncHandler(async (req, res) => {
   }
 
   // Strict abstention if no records or (not a comparison and no matching biomarker/data)
-  if (recordsForGrounding.length === 0 || (!comparison && retrieval.matchedEntries.length === 0)) {
+  if (asksAboutRecords && (recordsForGrounding.length === 0 || (!comparison && retrieval.matchedEntries.length === 0))) {
     const deterministic = buildDeterministicGroundedReply(question, recordsForGrounding, retrieval);
     return res.status(200).json({
       success: true,
@@ -373,15 +391,15 @@ const chatWithMedicalRecords = asyncHandler(async (req, res) => {
       ...(comparison ? { reportComparison: comparison } : {}),
     };
 
-    const systemInstruction = `You are the AyuNexus AI Clinical Records & Longitudinal Comparison Assistant.
+    const systemInstruction = `You are the AyuCare AI Health Assistant. The user may ask general health questions or questions about their saved reports.
 RULES:
-1. Answer ONLY using the JSON medical records and reportComparison provided below.
-2. Always cite the exact report title and reportDate (e.g., "[Report Title — YYYY-MM-DD]") that supports each value or comparison.
-3. When answering about comparisons, quote exact previousValue, latestValue, absoluteChange, percentChange, and any unit normalizationNote.
-4. Clearly explain any missingFromEarlier, missingFromLater, or incompatible unit measurements from reportComparison when relevant.
-5. If the records do not contain the exact information requested, ABSTAIN explicitly and state which data is missing.
-6. NEVER fabricate numbers, reference ranges, dates, or citations.
-7. NEVER provide a medical diagnosis or prescribe treatment, and NEVER present changes as diagnoses.
+1. For general health questions, provide concise, useful, cautious, non-diagnostic information. You may use general health knowledge, but do not claim it came from the user's records.
+2. Use the JSON records only when the question asks about the user's reports, values, or history. Cite the exact report title and reportDate supporting each user-specific value.
+3. Only compare reports when the user explicitly asks to compare, describe changes, or asks about trends. A selected comparison pair alone is not a request to compare.
+4. When answering comparisons, quote exact previousValue, latestValue, absoluteChange, percentChange, and any unit normalizationNote; explain missing or incompatible measurements only when relevant.
+5. If a requested report value is absent from the supplied records, say it is not present and do not guess.
+6. NEVER fabricate user-specific values, reference ranges, dates, or citations.
+7. NEVER diagnose, prescribe treatment, or present report changes as diagnoses. For severe or urgent symptoms, recommend prompt professional care.
 8. NEVER mix Ayurvedic recommendations into modern medical report interpretation.
 
 USER MEDICAL RECORDS & COMPARISON CONTEXT:
@@ -417,7 +435,9 @@ ${JSON.stringify(compactContext, null, 2)}`;
   // Deterministic grounded fallback (zero hallucination)
   const fallback = comparison
     ? buildDeterministicComparisonReply(question, comparison, retrieval)
-    : buildDeterministicGroundedReply(question, recordsForGrounding, retrieval);
+    : asksAboutRecords
+      ? buildDeterministicGroundedReply(question, recordsForGrounding, retrieval)
+      : buildGeneralHealthFallback(question);
 
   return res.status(200).json({
     success: true,

@@ -6,6 +6,7 @@ const path = require('path');
 const { resolvePythonBin } = require('../utils/pythonRunner');
 const XrayReport = require('../models/XrayReport');
 const { usesMongoStorage } = require('../config/db');
+const mongoose = require('mongoose');
 
 const XRAY_SCRIPT = path.resolve(__dirname, '../../scripts/xray_research_inspect.py');
 const XRAY_MODEL_PATH = path.resolve(__dirname, '../../../ml/artifacts/chest_xray_model.pt');
@@ -141,6 +142,51 @@ const getXrayResearchStatus = asyncHandler(async (req, res) => {
   }
 });
 
+const getXrayReportHistory = asyncHandler(async (req, res) => {
+  if (!usesMongoStorage()) {
+    return res.status(200).json({ success: true, reports: [] });
+  }
+
+  const reports = await XrayReport.find({ userId: req.user._id })
+    .select('modelName device scoreType findings disclaimer sourceFile createdAt')
+    .sort({ createdAt: -1 })
+    .limit(50)
+    .lean();
+
+  return res.status(200).json({
+    success: true,
+    reports: reports.map((report) => ({
+      _id: String(report._id),
+      model_name: report.modelName,
+      device: report.device,
+      num_findings: report.findings.length,
+      score_type: report.scoreType,
+      findings: report.findings,
+      disclaimer: report.disclaimer,
+      sourceFile: report.sourceFile,
+      createdAt: report.createdAt,
+    })),
+  });
+});
+
+const deleteXrayReportHistoryItem = asyncHandler(async (req, res) => {
+  if (!usesMongoStorage() || !mongoose.Types.ObjectId.isValid(req.params.id)) {
+    res.status(404);
+    throw new Error('X-ray report not found.');
+  }
+
+  const deleted = await XrayReport.findOneAndDelete({
+    _id: req.params.id,
+    userId: req.user._id,
+  });
+  if (!deleted) {
+    res.status(404);
+    throw new Error('X-ray report not found.');
+  }
+
+  return res.status(200).json({ success: true, id: String(deleted._id) });
+});
+
 /**
  * @desc    Validate user X-ray upload, forward to FastAPI DenseNet121 service, and attach OpenCV inspection
  * @route   POST /api/xray-research/predict
@@ -236,5 +282,7 @@ const analyzeXrayResearch = asyncHandler(async (req, res) => {
 
 module.exports = {
   getXrayResearchStatus,
+  getXrayReportHistory,
+  deleteXrayReportHistoryItem,
   analyzeXrayResearch,
 };

@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { Header } from '../components/layout/Header';
 import navLinks from '../data/navLinks';
 import DNAHelixBackground from '../components/features/DNAHelixBackground';
 import { useLanguage } from '../context/LanguageContext';
 import api from '../utils/api';
+import { useAuth } from '../context/AuthContext';
+import { History, Loader2, Trash2 } from 'lucide-react';
 
 const POPULAR_SYMPTOMS = [
   'bloating',
@@ -88,6 +91,9 @@ const SEVERITY_OPTIONS = [
 
 export default function HealthInsightsPage() {
   const { t } = useLanguage();
+  const { isAuthenticated } = useAuth();
+  const storedToken = localStorage.getItem('ayu_token') || '';
+  const canViewHistory = isAuthenticated && storedToken && !storedToken.startsWith('mock-');
 
   // Form states
   const [selectedSymptoms, setSelectedSymptoms] = useState(['bloating', 'gas']);
@@ -104,6 +110,33 @@ export default function HealthInsightsPage() {
   const [prediction, setPrediction] = useState(null);
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState('all');
+  const [historyItems, setHistoryItems] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [selectedHistoryId, setSelectedHistoryId] = useState(null);
+  const [deletingHistoryId, setDeletingHistoryId] = useState(null);
+
+  const refreshHistory = useCallback(async () => {
+    if (!canViewHistory) {
+      setHistoryItems([]);
+      setHistoryLoading(false);
+      return;
+    }
+    setHistoryLoading(true);
+    setHistoryError('');
+    try {
+      const response = await api.get('/health-insights/history');
+      setHistoryItems(Array.isArray(response.data?.insights) ? response.data.insights : []);
+    } catch (err) {
+      setHistoryError(err.response?.data?.message || 'Unable to load your saved insights.');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [canViewHistory]);
+
+  useEffect(() => {
+    refreshHistory();
+  }, [refreshHistory]);
 
   // Fetch vocabulary on mount
   useEffect(() => {
@@ -113,7 +146,7 @@ export default function HealthInsightsPage() {
         if (optRes?.data?.symptoms) {
           setAvailableSymptoms(optRes.data.symptoms);
         }
-      } catch (e) {
+      } catch {
         // Fallback uses defaults
       }
     };
@@ -170,6 +203,8 @@ export default function HealthInsightsPage() {
 
       if (response.data?.success) {
         setPrediction(response.data);
+        setSelectedHistoryId(null);
+        refreshHistory();
         setActiveTab('all');
         setTimeout(() => {
           const el = document.getElementById('prediction-results-view');
@@ -186,6 +221,31 @@ export default function HealthInsightsPage() {
       );
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleSelectHistory = (item) => {
+    setPrediction(item.prediction);
+    setSelectedHistoryId(item._id);
+    setActiveTab('all');
+    document.getElementById('prediction-results-view')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleDeleteHistory = async (id) => {
+    if (!window.confirm('Delete this saved Health Insight? This cannot be undone.')) return;
+    setDeletingHistoryId(id);
+    setHistoryError('');
+    try {
+      await api.delete(`/health-insights/history/${id}`);
+      setHistoryItems((items) => items.filter((item) => item._id !== id));
+      if (selectedHistoryId === id) {
+        setSelectedHistoryId(null);
+        setPrediction(null);
+      }
+    } catch (err) {
+      setHistoryError(err.response?.data?.message || 'Unable to delete this saved insight.');
+    } finally {
+      setDeletingHistoryId(null);
     }
   };
 
@@ -598,6 +658,56 @@ ${dontsText}
             {/* RIGHT COLUMN: ASSESSMENT RESULTS & DUAL CLINICAL PROTOCOL                  */}
             {/* ========================================================================= */}
             <div id="prediction-results-view" className="lg:col-span-7 space-y-6">
+
+              <section className="bg-white/95 backdrop-blur-xl rounded-3xl p-5 border border-slate-200/90 shadow-lg" aria-labelledby="insight-history-title">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                  <div className="flex items-center gap-2">
+                    <History className="w-5 h-5 text-teal-700" />
+                    <div>
+                      <h2 id="insight-history-title" className="font-bold text-slate-900">My Health Insights</h2>
+                      <p className="text-xs text-slate-500">Your latest 50 saved assessments</p>
+                    </div>
+                  </div>
+                  {canViewHistory && (
+                    <button type="button" onClick={refreshHistory} disabled={historyLoading} className="text-xs font-semibold text-teal-700 hover:text-teal-900 disabled:opacity-50">
+                      {historyLoading ? 'Refreshing…' : 'Refresh'}
+                    </button>
+                  )}
+                </div>
+
+                {!canViewHistory ? (
+                  <p className="text-sm text-slate-600 rounded-xl bg-slate-50 border border-slate-200 p-3">
+                    <Link to="/login" className="font-semibold text-teal-700 hover:underline">Sign in</Link> with your AyuCare account to save and review personal history. Guest assessments are not saved.
+                  </p>
+                ) : historyLoading && historyItems.length === 0 ? (
+                  <p className="inline-flex items-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Loading saved insights…</p>
+                ) : historyItems.length === 0 ? (
+                  <p className="text-sm text-slate-500">No saved assessments yet. Your next signed-in assessment will appear here.</p>
+                ) : (
+                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                    {historyItems.map((item) => (
+                      <div key={item._id} className={`flex items-center gap-2 p-3 rounded-xl border ${selectedHistoryId === item._id ? 'border-teal-400 bg-teal-50/70' : 'border-slate-200 bg-slate-50/70'}`}>
+                        <button type="button" onClick={() => handleSelectHistory(item)} className="min-w-0 flex-1 text-left">
+                          <span className="block text-sm font-bold text-slate-800 truncate">{item.prediction?.predicted_condition || 'Health assessment'}</span>
+                          <span className="block text-xs text-slate-600 truncate">{(item.symptoms || []).join(', ')}</span>
+                          <span className="block text-[11px] text-slate-500 mt-1">{new Date(item.createdAt).toLocaleString()}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteHistory(item._id)}
+                          disabled={deletingHistoryId === item._id}
+                          aria-label="Delete saved health insight"
+                          title="Delete saved insight"
+                          className="shrink-0 p-2 rounded-lg text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          {deletingHistoryId === item._id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {historyError && <p role="alert" className="mt-3 text-xs text-rose-700">{historyError}</p>}
+              </section>
               
               {/* STATE A: AWAITING INPUT (Interactive Preview Cards) */}
               {!prediction && !isLoading && (

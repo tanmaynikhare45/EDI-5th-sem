@@ -44,14 +44,14 @@ export const Header = ({ logoSrc, navItems, logoHeight = 'h-10' }) => {
               <div className="relative flex items-center justify-center">
                 <img 
                   src={logoSrc} 
-                  alt="AyuNexus AI Logo" 
+                  alt="AyuCare AI Logo" 
                   className={`${logoHeight} w-auto object-contain transition-transform duration-300 group-hover:scale-105`} 
                 />
               </div>
               <div className="hidden sm:block">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xl font-extrabold bg-gradient-to-r from-teal-700 via-teal-600 to-blue-600 bg-clip-text text-transparent font-sans tracking-tight">
-                    AyuNexus AI
+                    AyuCare AI
                   </span>
                   <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-teal-50 text-teal-700 rounded-full border border-teal-200/60">
                     Health Intelligence

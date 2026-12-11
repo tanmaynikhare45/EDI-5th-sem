@@ -1,6 +1,6 @@
-# AyuNexus AI
+# AyuCare AI
 
-AyuNexus AI is a full-stack health and wellness application that combines medical-record organization, report OCR, health timelines, AI-assisted record queries, Ayurvedic wellness tools, and an experimental chest X-ray research feature.
+AyuCare AI is a full-stack health and wellness application that combines medical-record organization, report OCR, health timelines, AI-assisted record queries, Ayurvedic wellness tools, and an experimental chest X-ray research feature.
 
 > **Important:** This project is an educational prototype. It is not a medical device and must not be used to diagnose, treat, or rule out a medical condition. Users should review extracted values and consult qualified healthcare professionals for medical decisions.
 
@@ -259,10 +259,10 @@ All API routes are prefixed with `/api`. The Vite development server proxies `/a
 | Authentication | `/auth/register`, `/auth/login`, `/auth/profile` | Registration/login public; profile protected |
 | Medical records | `/medical-records`, `/medical-records/extract`, `/medical-records/timeline`, `/medical-records/compare`, `/medical-records/:id` | Protected; records scoped to the authenticated owner |
 | Record assistant | `/assistant/records-chat` | Protected |
-| Health Insights | `/health-insights/predict`, `/health-insights/options`, `/health-insights/model-info` | Prediction supports optional authentication |
+| Health Insights | `/health-insights/predict`, `/health-insights/options`, `/health-insights/model-info`, `/health-insights/history`, `/health-insights/history/:id` | Prediction supports optional authentication; history and delete require authentication |
 | Health-risk assessment | `/health-risk-assessment`, `/health-risk-assessment/latest` | Optional authentication |
 | Wellness | `/wellness/food-analyze`, `/wellness/plan`, `/wellness/tracking`, `/wellness/stats`, `/wellness/report-data` | Protected |
-| X-ray research | `/xray-research/status`, `/xray-research/predict` | Protected; PNG/JPG/JPEG up to 10 MB |
+| X-ray research | `/xray-research/status`, `/xray-research/predict`, `/xray-research/history`, `/xray-research/history/:id` | Protected; PNG/JPG/JPEG up to 10 MB |
 
 The X-ray `/analyze` route remains as a compatibility alias for `/predict`.
 

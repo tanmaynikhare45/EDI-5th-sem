@@ -16,6 +16,7 @@ import SourceReportModal from '../components/medical/SourceReportModal';
 import api from '../utils/api';
 
 const SINGLE_REPORT_QUESTIONS = [
+  'I have been feeling very tired. What could be some common causes?',
   'Summarize my latest verified lab report values.',
   'What is my latest hemoglobin level?',
   'What is my Vitamin D level?',
@@ -38,7 +39,7 @@ const AIAssistantPage = () => {
   const [messages, setMessages] = useState([
     {
       sender: 'bot',
-      text: 'Hello! I am the AyuNexus AI Clinical Records & Comparison Assistant. I answer questions strictly from your saved medical records, cite the exact supporting reports and values, and abstain when requested data is missing.',
+      text: 'Hello! I can answer general, non-diagnostic health questions and help explain your saved medical reports. I cite your reports when I use their values, and compare reports only when you ask for a comparison.',
       citations: [],
       abstained: false,
     },
@@ -127,12 +128,15 @@ const AIAssistantPage = () => {
   };
 
   const verifiedCount = records.filter((r) => !r.needsVerification).length;
-  const promptList = records.length >= 2 ? COMPARISON_QUESTIONS : SINGLE_REPORT_QUESTIONS;
+  const promptList = [
+    ...SINGLE_REPORT_QUESTIONS,
+    ...(records.length >= 2 ? COMPARISON_QUESTIONS : []),
+  ];
 
   return (
     <AppShell
       title="Report-Grounded AI Health Assistant"
-      subtitle="Answers strictly from your verified medical records and longitudinal comparisons with explicit citations"
+      subtitle="General health information plus cited answers from your saved reports and comparisons when requested"
       actions={
         <div className="flex items-center gap-2">
           <Link
@@ -220,19 +224,19 @@ const AIAssistantPage = () => {
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <div className="flex items-center gap-2 mb-2">
               <ShieldAlert className="w-5 h-5 text-blue-600" />
-              <h2 className="text-sm font-bold text-slate-900">Strict Grounding Rules</h2>
+              <h2 className="text-sm font-bold text-slate-900">How answers are grounded</h2>
             </div>
             <ul className="text-xs text-slate-600 space-y-1.5 list-disc pl-4">
-              <li>Retrieves values only from your saved records &amp; comparisons.</li>
-              <li>Cites exact supporting report titles and dates (click to open source).</li>
-              <li>Abstains when records do not contain the requested biomarker.</li>
-              <li>Never presents changes as diagnoses or mixes Ayurvedic advice here.</li>
+              <li>Answers general health questions with cautious, non-diagnostic information.</li>
+              <li>Uses and cites your saved reports when you ask about your own values.</li>
+              <li>Compares the selected reports only when you ask to compare or describe changes.</li>
+              <li>Never presents report changes as diagnoses or mixes Ayurvedic advice here.</li>
             </ul>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">
-              Try Grounded Prompts
+              Try asking
             </h3>
             <div className="space-y-2">
               {promptList.map((q) => (
@@ -317,7 +321,7 @@ const AIAssistantPage = () => {
               <div className="flex justify-start">
                 <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 text-xs text-slate-500 flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
-                  <span>Retrieving matching values and comparison details...</span>
+                  <span>Preparing an answer and checking relevant report details...</span>
                 </div>
               </div>
             )}

@@ -53,7 +53,7 @@ const HomePage = () => {
 
   return (
     <AppShell
-      title="AyuNexus AI Dashboard"
+      title="AyuCare AI Dashboard"
       subtitle="Multimodal Health Intelligence & Personalized Ayurvedic Wellness Platform"
       actions={
         <Link

@@ -104,13 +104,13 @@ export const AppShell = ({ title, subtitle, actions, children }) => {
           <Link to="/" className="flex items-center gap-3">
             <img
               src="/AyuCare_Logo.png"
-              alt="AyuNexus AI"
+              alt="AyuCare AI"
               className="h-9 w-9 rounded-lg object-contain bg-teal-50 p-1 border border-teal-100"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-base font-bold tracking-tight text-slate-900">
-                  AyuNexus AI
+                  AyuCare AI
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 truncate">
@@ -160,8 +160,8 @@ export const AppShell = ({ title, subtitle, actions, children }) => {
           <aside className="relative w-72 max-w-[85vw] bg-white h-full shadow-xl flex flex-col z-10">
             <div className="px-4 py-4 border-b border-slate-100 flex items-center justify-between">
               <Link to="/" onClick={() => setMobileOpen(false)} className="flex items-center gap-2.5">
-                <img src="/AyuCare_Logo.png" alt="AyuNexus AI" className="h-8 w-8 object-contain" />
-                <span className="font-bold text-slate-900">AyuNexus AI</span>
+                <img src="/AyuCare_Logo.png" alt="AyuCare AI" className="h-8 w-8 object-contain" />
+                <span className="font-bold text-slate-900">AyuCare AI</span>
               </Link>
               <button
                 onClick={() => setMobileOpen(false)}

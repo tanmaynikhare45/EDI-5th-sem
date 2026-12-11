@@ -58,7 +58,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="AyuNexus AI Chest X-ray Research Service",
+    title="AyuCare AI Chest X-ray Research Service",
     description="Internal TorchXRayVision DenseNet121 inference service (CPU, non-diagnostic).",
     version="1.0.0",
     lifespan=lifespan,

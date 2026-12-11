@@ -35,7 +35,7 @@ app.use(cors({
 }));
 
 app.get('/', (req, res) => {
-  res.send('AyuNexus AI Backend API is running!');
+  res.send('AyuCare AI Backend API is running!');
 });
 
 app.use('/api/auth', authRoutes);
